@@ -44,27 +44,6 @@ It runs as two decoupled, hardware-accelerated WPF windows (`FloatingOrbWindow` 
 
 ---
 
-## Screenshots
-
-<table>
-  <tr>
-    <td align="center" width="33%">
-      <img src="docs/images/launcher-grid.png" alt="Expanded Launcher Grid" width="100%" /><br />
-      <sub><b>Floating Orb & App Grid</b><br />Minimalist dark glass panel anchored cleanly beside the orb</sub>
-    </td>
-    <td align="center" width="33%">
-      <img src="docs/images/quick-add.png" alt="Quick Add Installed Apps Picker" width="100%" /><br />
-      <sub><b>Quick Add & Live Search</b><br />Instant search across installed desktop, Store, and PWA apps</sub>
-    </td>
-    <td align="center" width="33%">
-      <img src="docs/images/settings-view.png" alt="Inline Settings View" width="100%" /><br />
-      <sub><b>Inline Settings</b><br />Startup toggle, icon labels, categories, and orb controls</sub>
-    </td>
-  </tr>
-</table>
-
----
-
 ## Key Features
 
 ### 1. Independent Floating Orb
