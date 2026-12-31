@@ -29,6 +29,9 @@ namespace OrbitLauncher.Interop
         public const uint GW_OWNER = 4;
         public const int SW_RESTORE = 9;
         public const int DWMWA_CLOAKED = 14;
+        public const int DWM_CLOAKED_APP = 0x00000001;
+        public const int DWM_CLOAKED_SHELL = 0x00000002;
+        public const int DWM_CLOAKED_INHERITED = 0x00000004;
         public const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
         public const uint SMTO_ABORTIFHUNG = 0x0002;
 
@@ -133,6 +136,22 @@ namespace OrbitLauncher.Interop
 
         [DllImport("user32.dll")]
         public static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern void SwitchToThisWindow(IntPtr hWnd, bool fUnknown);
+
+        [ComImport]
+        [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        [Guid("a5cd92ff-29be-454c-8d04-d82879fb3f1b")]
+        internal interface IVirtualDesktopManager
+        {
+            [return: MarshalAs(UnmanagedType.Bool)]
+            bool IsWindowOnCurrentVirtualDesktop(IntPtr topLevelWindow);
+
+            Guid GetWindowDesktopId(IntPtr topLevelWindow);
+
+            void MoveWindowToDesktop(IntPtr topLevelWindow, [MarshalAs(UnmanagedType.LPStruct)] Guid desktopId);
+        }
 
         [DllImport("gdi32.dll")]
         public static extern bool DeleteObject(IntPtr hObject);

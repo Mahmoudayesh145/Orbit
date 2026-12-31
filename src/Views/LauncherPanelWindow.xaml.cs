@@ -1290,6 +1290,7 @@ namespace OrbitLauncher.Views
                 }));
             });
             worker.IsBackground = true;
+            worker.SetApartmentState(ApartmentState.STA);
             worker.Start();
         }
 
@@ -1386,7 +1387,8 @@ namespace OrbitLauncher.Views
                 QuarticEase ease = new QuarticEase { EasingMode = EasingMode.EaseOut };
                 rowTrans.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(3.0, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease });
             }
-            AnimateFooterHint(true, "Click row to focus • Click ✕ to close " + (info != null ? info.DisplayName : "app"));
+            string verb = (info != null && info.IsOnOtherDesktop) ? "switch desktop" : "focus";
+            AnimateFooterHint(true, "Click to " + verb + " • ✕ to close " + (info != null ? info.DisplayName : "app"));
         }
 
         private void RunningRowBorder_MouseLeave(object sender, MouseEventArgs e)

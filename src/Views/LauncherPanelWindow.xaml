@@ -969,12 +969,35 @@
                                                        RenderOptions.BitmapScalingMode="HighQuality" />
 
                                                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="2,0,8,0">
-                                                    <TextBlock Text="{Binding DisplayName}"
-                                                               Foreground="{StaticResource TextPrimaryBrush}"
-                                                               FontFamily="Segoe UI"
-                                                               FontSize="12"
-                                                               FontWeight="SemiBold"
-                                                               TextTrimming="CharacterEllipsis" />
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock Grid.Column="0"
+                                                                   Text="{Binding DisplayName}"
+                                                                   Foreground="{StaticResource TextPrimaryBrush}"
+                                                                   FontFamily="Segoe UI"
+                                                                   FontSize="12"
+                                                                   FontWeight="SemiBold"
+                                                                   TextTrimming="CharacterEllipsis"
+                                                                   VerticalAlignment="Center" />
+                                                        <Border Grid.Column="1"
+                                                                Visibility="{Binding IsOnOtherDesktop, Converter={StaticResource BoolToVis}}"
+                                                                Background="#1A89CFF0"
+                                                                BorderBrush="#4889CFF0"
+                                                                BorderThickness="1"
+                                                                CornerRadius="5"
+                                                                Padding="5,1"
+                                                                Margin="5,0,0,0"
+                                                                VerticalAlignment="Center">
+                                                            <TextBlock Text="Other desktop"
+                                                                       Foreground="#A8DCF7"
+                                                                       FontFamily="Segoe UI"
+                                                                       FontSize="9"
+                                                                       FontWeight="SemiBold" />
+                                                        </Border>
+                                                    </Grid>
                                                     <TextBlock Text="{Binding SubLabel}"
                                                                Foreground="{StaticResource TextSecondaryBrush}"
                                                                FontFamily="Segoe UI"

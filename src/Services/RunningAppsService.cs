@@ -29,6 +29,8 @@ namespace OrbitLauncher.Services
         public string DisplayName { get; set; }
         public string SubLabel { get; set; }
         public bool CanForceQuit { get; set; }
+        public bool IsOnOtherDesktop { get; set; }
+        public Guid DesktopId { get; set; }
         public int EntranceIndex { get; set; }
 
         public ImageSource Icon
@@ -129,73 +131,99 @@ namespace OrbitLauncher.Services
         {
             List<RunningAppInfo> results = new List<RunningAppInfo>();
             int selfPid = Process.GetCurrentProcess().Id;
-            int orderIndex = 0;
 
-            NativeMethods.EnumWindows(delegate(IntPtr hwnd, IntPtr lParam)
+            NativeMethods.IVirtualDesktopManager vdm = CreateVirtualDesktopManager();
+            try
             {
-                try
+                NativeMethods.EnumWindows(delegate(IntPtr hwnd, IntPtr lParam)
                 {
-                    if (!IsUserVisibleAppWindow(hwnd)) return true;
-
-                    string className = ReadClassName(hwnd);
-                    if (IgnoredClasses.Contains(className)) return true;
-
-                    string title = ReadWindowText(hwnd);
-                    if (string.IsNullOrWhiteSpace(title)) return true;
-                    if (string.Equals(title, "Program Manager", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(title, "Default IME", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(title, "MSCTFIME UI", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(title, "OrbitLauncher", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(title, "OrbitLauncher Panel", StringComparison.OrdinalIgnoreCase))
+                    try
                     {
-                        return true;
-                    }
+                        bool isOnOtherDesktop;
+                        Guid desktopId;
+                        if (!ShouldIncludeWindow(hwnd, vdm, out isOnOtherDesktop, out desktopId)) return true;
 
-                    int pid;
-                    NativeMethods.GetWindowThreadProcessId(hwnd, out pid);
-                    if (pid <= 0 || pid == selfPid) return true;
+                        string className = ReadClassName(hwnd);
+                        if (IgnoredClasses.Contains(className)) return true;
 
-                    string procName = SafeGetProcessName(pid);
-                    if (string.Equals(procName, "ApplicationFrameHost", StringComparison.OrdinalIgnoreCase))
-                    {
-                        int innerPid = FindUwpCoreWindowPid(hwnd, pid);
-                        if (innerPid > 0 && innerPid != selfPid)
+                        string title = ReadWindowText(hwnd);
+                        if (string.IsNullOrWhiteSpace(title)) return true;
+                        if (string.Equals(title, "Program Manager", StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(title, "Default IME", StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(title, "MSCTFIME UI", StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(title, "OrbitLauncher", StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(title, "OrbitLauncher Panel", StringComparison.OrdinalIgnoreCase))
                         {
-                            pid = innerPid;
-                            procName = SafeGetProcessName(pid);
+                            return true;
                         }
+
+                        int pid;
+                        NativeMethods.GetWindowThreadProcessId(hwnd, out pid);
+                        if (pid <= 0 || pid == selfPid) return true;
+
+                        string procName = SafeGetProcessName(pid);
+                        if (string.Equals(procName, "ApplicationFrameHost", StringComparison.OrdinalIgnoreCase))
+                        {
+                            int innerPid = FindUwpCoreWindowPid(hwnd, pid);
+                            if (innerPid > 0 && innerPid != selfPid)
+                            {
+                                pid = innerPid;
+                                procName = SafeGetProcessName(pid);
+                            }
+                        }
+
+                        if (string.IsNullOrEmpty(procName) || IgnoredProcesses.Contains(procName)) return true;
+
+                        string exePath = SafeGetProcessExecutablePath(pid);
+                        AppEntry matched = MatchConfiguredApp(configuredApps, exePath, procName, title);
+
+                        string displayName = DeriveDisplayName(title, procName, exePath, matched);
+                        string subLabel = DeriveSubLabel(title, displayName, procName);
+                        ImageSource icon = ResolveAppIcon(hwnd, exePath, title, matched);
+
+                        results.Add(new RunningAppInfo
+                        {
+                            WindowHandle = hwnd,
+                            ProcessId = pid,
+                            ProcessName = procName,
+                            ExecutablePath = exePath ?? string.Empty,
+                            Title = title,
+                            DisplayName = displayName,
+                            SubLabel = subLabel,
+                            Icon = icon ?? IconAssetService.GetFallbackAppIcon(),
+                            CanForceQuit = !SharedHostProcesses.Contains(procName),
+                            IsOnOtherDesktop = isOnOtherDesktop,
+                            DesktopId = desktopId,
+                            EntranceIndex = 0
+                        });
+                    }
+                    catch
+                    {
+                        // Skip transient windows whose process exited mid-enumeration.
                     }
 
-                    if (string.IsNullOrEmpty(procName) || IgnoredProcesses.Contains(procName)) return true;
-
-                    string exePath = SafeGetProcessExecutablePath(pid);
-                    AppEntry matched = MatchConfiguredApp(configuredApps, exePath, procName, title);
-
-                    string displayName = DeriveDisplayName(title, procName, exePath, matched);
-                    string subLabel = DeriveSubLabel(title, displayName, procName);
-                    ImageSource icon = ResolveAppIcon(hwnd, exePath, title, matched);
-
-                    results.Add(new RunningAppInfo
-                    {
-                        WindowHandle = hwnd,
-                        ProcessId = pid,
-                        ProcessName = procName,
-                        ExecutablePath = exePath ?? string.Empty,
-                        Title = title,
-                        DisplayName = displayName,
-                        SubLabel = subLabel,
-                        Icon = icon ?? IconAssetService.GetFallbackAppIcon(),
-                        CanForceQuit = !SharedHostProcesses.Contains(procName),
-                        EntranceIndex = orderIndex++
-                    });
-                }
-                catch
+                    return true;
+                }, IntPtr.Zero);
+            }
+            finally
+            {
+                if (vdm != null)
                 {
-                    // Skip transient windows whose process exited mid-enumeration.
+                    try { Marshal.FinalReleaseComObject(vdm); } catch { }
                 }
+            }
 
-                return true;
-            }, IntPtr.Zero);
+            // Show current desktop apps first, followed cleanly by apps on other virtual desktops.
+            results.Sort(delegate(RunningAppInfo a, RunningAppInfo b)
+            {
+                int cmp = a.IsOnOtherDesktop.CompareTo(b.IsOnOtherDesktop);
+                return cmp;
+            });
+
+            for (int i = 0; i < results.Count; i++)
+            {
+                results[i].EntranceIndex = i;
+            }
 
             return results;
         }
@@ -207,6 +235,7 @@ namespace OrbitLauncher.Services
             {
                 NativeMethods.ShowWindow(hwnd, NativeMethods.SW_RESTORE);
             }
+            NativeMethods.SwitchToThisWindow(hwnd, true);
             return NativeMethods.SetForegroundWindow(hwnd);
         }
 
@@ -277,19 +306,35 @@ namespace OrbitLauncher.Services
 
         public static bool IsSafeWindowForDisplay(IntPtr hwnd)
         {
-            return IsUserVisibleAppWindow(hwnd);
+            bool other;
+            Guid desk;
+            return ShouldIncludeWindow(hwnd, null, out other, out desk);
         }
 
-        private static bool IsUserVisibleAppWindow(IntPtr hwnd)
+        private static NativeMethods.IVirtualDesktopManager CreateVirtualDesktopManager()
         {
-            if (hwnd == IntPtr.Zero || !NativeMethods.IsWindow(hwnd) || !NativeMethods.IsWindowVisible(hwnd))
+            try
             {
-                return false;
+                Type vdmType = Type.GetTypeFromCLSID(new Guid("aa509086-5ca9-4c25-8f95-589d3c07b48a"));
+                if (vdmType == null) return null;
+                return Activator.CreateInstance(vdmType) as NativeMethods.IVirtualDesktopManager;
             }
+            catch
+            {
+                return null;
+            }
+        }
 
-            int cloaked = 0;
-            if (NativeMethods.DwmGetWindowAttribute(hwnd, NativeMethods.DWMWA_CLOAKED, out cloaked, Marshal.SizeOf(typeof(int))) == 0 &&
-                cloaked != 0)
+        private static bool ShouldIncludeWindow(
+            IntPtr hwnd,
+            NativeMethods.IVirtualDesktopManager vdm,
+            out bool isOnOtherDesktop,
+            out Guid desktopId)
+        {
+            isOnOtherDesktop = false;
+            desktopId = Guid.Empty;
+
+            if (hwnd == IntPtr.Zero || !NativeMethods.IsWindow(hwnd) || !NativeMethods.IsWindowVisible(hwnd))
             {
                 return false;
             }
@@ -316,6 +361,45 @@ namespace OrbitLauncher.Services
             if ((rect.Right - rect.Left) <= 2 || (rect.Bottom - rect.Top) <= 2)
             {
                 return false;
+            }
+
+            int cloaked = 0;
+            if (NativeMethods.DwmGetWindowAttribute(hwnd, NativeMethods.DWMWA_CLOAKED, out cloaked, Marshal.SizeOf(typeof(int))) != 0)
+            {
+                cloaked = 0;
+            }
+
+            bool onCurrentDesktop = true;
+            if (vdm != null)
+            {
+                try
+                {
+                    onCurrentDesktop = vdm.IsWindowOnCurrentVirtualDesktop(hwnd);
+                    desktopId = vdm.GetWindowDesktopId(hwnd);
+                }
+                catch
+                {
+                    onCurrentDesktop = cloaked == 0;
+                    desktopId = Guid.Empty;
+                }
+            }
+
+            if (cloaked != 0)
+            {
+                // Keep real applications living on other virtual desktops (DWM_CLOAKED_SHELL with valid desktop ID),
+                // while still filtering suspended UWP host shells and hidden system panes (cloaked on current / empty desktop).
+                bool isOtherDesktopApp = (cloaked & NativeMethods.DWM_CLOAKED_SHELL) != 0 &&
+                                         !onCurrentDesktop &&
+                                         desktopId != Guid.Empty;
+                if (!isOtherDesktopApp)
+                {
+                    return false;
+                }
+                isOnOtherDesktop = true;
+            }
+            else
+            {
+                isOnOtherDesktop = vdm != null && !onCurrentDesktop && desktopId != Guid.Empty;
             }
 
             return true;
