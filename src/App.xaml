@@ -5,16 +5,16 @@
     <Application.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
 
-        <!-- Color Tokens (Obsidian Charcoal, Brushed Titanium & Satin Champagne) -->
-        <Color x:Key="PanelBgColor">#F0121316</Color>
+        <!-- Color Tokens (Obsidian Charcoal, Frosted Platinum & Baby Blue) -->
+        <Color x:Key="PanelBgColor">#F0121418</Color>
         <Color x:Key="CardSurfaceColor">#12FFFFFF</Color>
         <Color x:Key="CardHoverColor">#20FFFFFF</Color>
         <Color x:Key="CardPressedColor">#2CFFFFFF</Color>
         <Color x:Key="BorderSubtleColor">#26FFFFFF</Color>
-        <Color x:Key="AccentPrimaryColor">#DEC080</Color>
-        <Color x:Key="AccentSecondaryColor">#DCE1EA</Color>
-        <Color x:Key="TextPrimaryColor">#F3F4F6</Color>
-        <Color x:Key="TextSecondaryColor">#9CA3AF</Color>
+        <Color x:Key="AccentPrimaryColor">#89CFF0</Color>
+        <Color x:Key="AccentSecondaryColor">#B5E2FA</Color>
+        <Color x:Key="TextPrimaryColor">#F3F6FA</Color>
+        <Color x:Key="TextSecondaryColor">#9BA6B6</Color>
         <Color x:Key="WarningAmberColor">#F28B3C</Color>
 
         <SolidColorBrush x:Key="PanelBgBrush" Color="{StaticResource PanelBgColor}" />
@@ -30,7 +30,7 @@
 
         <!-- Minimalist Dark ToolTip -->
         <Style TargetType="{x:Type ToolTip}">
-            <Setter Property="Background" Value="#F51A1C21" />
+            <Setter Property="Background" Value="#F51A1D24" />
             <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
             <Setter Property="BorderBrush" Value="#33FFFFFF" />
             <Setter Property="BorderThickness" Value="1" />
@@ -59,7 +59,7 @@
 
         <!-- Minimalist Dark ContextMenu -->
         <Style TargetType="{x:Type ContextMenu}">
-            <Setter Property="Background" Value="#F516181D" />
+            <Setter Property="Background" Value="#F5171A20" />
             <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
             <Setter Property="BorderBrush" Value="#30FFFFFF" />
             <Setter Property="BorderThickness" Value="1" />
@@ -132,7 +132,7 @@
                                    IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}"
                                    Focusable="False"
                                    PopupAnimation="Fade">
-                                <Border Background="#F516181D"
+                                <Border Background="#F5171A20"
                                         BorderBrush="#30FFFFFF"
                                         BorderThickness="1"
                                         CornerRadius="10"
@@ -208,7 +208,7 @@
 
         <!-- Accent Pill Button Style -->
         <Style x:Key="AccentPillButtonStyle" TargetType="Button">
-            <Setter Property="Foreground" Value="#111317" />
+            <Setter Property="Foreground" Value="#0F141A" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="FontSize" Value="12" />
             <Setter Property="Padding" Value="14,7" />
@@ -219,9 +219,9 @@
                         <Border x:Name="Bd" CornerRadius="9" Padding="{TemplateBinding Padding}">
                             <Border.Background>
                                 <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                    <GradientStop Color="#ECDAAD" Offset="0" />
-                                    <GradientStop Color="#DFBE7A" Offset="0.55" />
-                                    <GradientStop Color="#C49D52" Offset="1" />
+                                    <GradientStop Color="#BDE6FC" Offset="0" />
+                                    <GradientStop Color="#89CFF0" Offset="0.55" />
+                                    <GradientStop Color="#66B3DC" Offset="1" />
                                 </LinearGradientBrush>
                             </Border.Background>
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />

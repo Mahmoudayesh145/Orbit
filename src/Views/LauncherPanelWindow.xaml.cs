@@ -1656,8 +1656,8 @@ namespace OrbitLauncher.Views
                 if (bd != null && target != null && source != null && target != source)
                 {
                     bd.BorderBrush = new LinearGradientBrush(
-                        Color.FromRgb(236, 218, 173),
-                        Color.FromRgb(216, 222, 232),
+                        Color.FromRgb(189, 230, 252),
+                        Color.FromRgb(137, 207, 240),
                         45);
                     bd.BorderThickness = new Thickness(1.8);
                     AnimateTileHover(bd, true);
