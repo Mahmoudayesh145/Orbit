@@ -831,6 +831,211 @@
                             </Button.Template>
                         </Button>
                     </StackPanel>
+
+                    <!-- Animated Running Applications Drawer -->
+                    <StackPanel x:Name="RunningAppsPanel"
+                                AutomationProperties.AutomationId="RunningAppsPanel"
+                                Visibility="Collapsed"
+                                Margin="2,0,2,2">
+                        <StackPanel.RenderTransform>
+                            <TranslateTransform x:Name="RunningAppsTranslate" Y="0" />
+                        </StackPanel.RenderTransform>
+
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <Border Grid.Column="0"
+                                    Background="#1E89CFF0"
+                                    BorderBrush="#5589CFF0"
+                                    BorderThickness="1"
+                                    CornerRadius="9"
+                                    Padding="9,4"
+                                    Margin="0,0,6,0"
+                                    VerticalAlignment="Center">
+                                <TextBlock x:Name="RunningCountText"
+                                           AutomationProperties.AutomationId="RunningCountText"
+                                           Text="0 active"
+                                           Foreground="#BDE6FC"
+                                           FontFamily="Segoe UI"
+                                           FontSize="11"
+                                           FontWeight="SemiBold" />
+                            </Border>
+
+                            <Border Grid.Column="1"
+                                    Background="#14FFFFFF"
+                                    BorderBrush="#24FFFFFF"
+                                    BorderThickness="1"
+                                    CornerRadius="9"
+                                    Padding="8,5"
+                                    Margin="0,0,6,0">
+                                <Grid>
+                                    <TextBlock x:Name="RunningSearchPlaceholder"
+                                               Text="Filter running apps..."
+                                               Foreground="{StaticResource TextSecondaryBrush}"
+                                               FontFamily="Segoe UI"
+                                               FontSize="11.5"
+                                               VerticalAlignment="Center"
+                                               IsHitTestVisible="False" />
+                                    <TextBox x:Name="RunningSearchBox"
+                                             Background="Transparent"
+                                             Foreground="{StaticResource TextPrimaryBrush}"
+                                             CaretBrush="{StaticResource AccentPrimaryBrush}"
+                                             BorderThickness="0"
+                                             FontFamily="Segoe UI"
+                                             FontSize="11.5"
+                                             VerticalAlignment="Center"
+                                             TextChanged="RunningSearchBox_TextChanged" />
+                                </Grid>
+                            </Border>
+
+                            <Button Grid.Column="2"
+                                    x:Name="RefreshRunningButton"
+                                    Width="28"
+                                    Height="28"
+                                    ToolTip="Refresh running apps"
+                                    Click="RefreshRunningButton_Click"
+                                    Style="{StaticResource HeaderIconButtonStyle}">
+                                <Canvas Width="12" Height="12" IsHitTestVisible="False">
+                                    <Path Data="M 10,7.2 A 4.2,4.2 0 1 1 8.8,3.2 M 6.4,3.2 L 9.0,3.2 L 8.9,0.8"
+                                          Stroke="{StaticResource TextPrimaryBrush}"
+                                          StrokeThickness="1.5"
+                                          StrokeStartLineCap="Round"
+                                          StrokeEndLineCap="Round"
+                                          StrokeLineJoin="Round" />
+                                </Canvas>
+                            </Button>
+                        </Grid>
+
+                        <TextBlock x:Name="RunningEmptyText"
+                                   Text="No open application windows detected."
+                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                   FontFamily="Segoe UI"
+                                   FontSize="11.5"
+                                   HorizontalAlignment="Center"
+                                   Margin="0,24,0,24"
+                                   Visibility="Collapsed" />
+
+                        <ScrollViewer x:Name="RunningAppsScroll"
+                                      MaxHeight="242"
+                                      VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled">
+                            <ItemsControl x:Name="RunningAppsList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border x:Name="RunningRowBorder"
+                                                Background="#0EFFFFFF"
+                                                BorderBrush="#16FFFFFF"
+                                                BorderThickness="1"
+                                                CornerRadius="10"
+                                                Padding="8,7"
+                                                Margin="0,0,4,6"
+                                                Cursor="Hand"
+                                                RenderTransformOrigin="0.5,0.5"
+                                                Loaded="RunningRowBorder_Loaded"
+                                                MouseEnter="RunningRowBorder_MouseEnter"
+                                                MouseLeave="RunningRowBorder_MouseLeave"
+                                                MouseLeftButtonUp="RunningRowBorder_MouseLeftButtonUp">
+                                            <Border.RenderTransform>
+                                                <TransformGroup>
+                                                    <ScaleTransform ScaleX="1" ScaleY="1" />
+                                                    <TranslateTransform X="0" Y="0" />
+                                                </TransformGroup>
+                                            </Border.RenderTransform>
+                                            <Border.ContextMenu>
+                                                <ContextMenu Opened="TileContextMenu_Opened" Closed="TileContextMenu_Closed">
+                                                    <MenuItem Header="Switch To Window" Click="RunningRowSwitch_Click" />
+                                                    <MenuItem Header="Close Window" Click="RunningRowCloseMenu_Click" />
+                                                    <MenuItem Header="End Task (Force Quit)"
+                                                              IsEnabled="{Binding CanForceQuit}"
+                                                              Click="RunningRowForceQuit_Click" />
+                                                </ContextMenu>
+                                            </Border.ContextMenu>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="32" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+
+                                                <Image Source="{Binding Icon}"
+                                                       Width="24"
+                                                       Height="24"
+                                                       HorizontalAlignment="Left"
+                                                       VerticalAlignment="Center"
+                                                       RenderOptions.BitmapScalingMode="HighQuality" />
+
+                                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="2,0,8,0">
+                                                    <TextBlock Text="{Binding DisplayName}"
+                                                               Foreground="{StaticResource TextPrimaryBrush}"
+                                                               FontFamily="Segoe UI"
+                                                               FontSize="12"
+                                                               FontWeight="SemiBold"
+                                                               TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Text="{Binding SubLabel}"
+                                                               Foreground="{StaticResource TextSecondaryBrush}"
+                                                               FontFamily="Segoe UI"
+                                                               FontSize="10.5"
+                                                               TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+
+                                                <Button Grid.Column="2"
+                                                        AutomationProperties.AutomationId="CloseRunningAppButton"
+                                                        AutomationProperties.Name="{Binding DisplayName}"
+                                                        ToolTip="Close Application"
+                                                        Click="CloseRunningAppButton_Click"
+                                                        Cursor="Hand"
+                                                        BorderThickness="0"
+                                                        Width="26"
+                                                        Height="26"
+                                                        VerticalAlignment="Center">
+                                                    <Button.Template>
+                                                        <ControlTemplate TargetType="Button">
+                                                            <Border x:Name="CloseBd"
+                                                                    Background="#18F27474"
+                                                                    BorderBrush="#3CF27474"
+                                                                    BorderThickness="1"
+                                                                    CornerRadius="8">
+                                                                <Path Data="M 4,4 L 10,10 M 10,4 L 4,10"
+                                                                      Stroke="#FCA5A5"
+                                                                      StrokeThickness="1.7"
+                                                                      StrokeStartLineCap="Round"
+                                                                      StrokeEndLineCap="Round"
+                                                                      Width="14"
+                                                                      Height="14"
+                                                                      HorizontalAlignment="Center"
+                                                                      VerticalAlignment="Center" />
+                                                            </Border>
+                                                            <ControlTemplate.Triggers>
+                                                                <Trigger Property="IsMouseOver" Value="True">
+                                                                    <Setter TargetName="CloseBd" Property="Background" Value="#3AF27474" />
+                                                                    <Setter TargetName="CloseBd" Property="BorderBrush" Value="#AAFA8888" />
+                                                                </Trigger>
+                                                                <Trigger Property="IsPressed" Value="True">
+                                                                    <Setter TargetName="CloseBd" Property="Background" Value="#55F27474" />
+                                                                </Trigger>
+                                                            </ControlTemplate.Triggers>
+                                                        </ControlTemplate>
+                                                    </Button.Template>
+                                                </Button>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+
+                        <Grid Margin="0,6,0,0">
+                            <Button Content="Back to Applications"
+                                    Click="CloseRunningAppsPanel_Click"
+                                    HorizontalAlignment="Right"
+                                    Style="{StaticResource AccentPillButtonStyle}"
+                                    Padding="12,6" />
+                        </Grid>
+                    </StackPanel>
                 </Grid>
 
                 <!-- Subtle Single-Line Hover / Hint Footer -->

@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="OrbitLauncher"
         Width="88"
-        Height="280"
+        Height="360"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="{x:Null}"
@@ -73,10 +73,138 @@
             </Ellipse.Stroke>
         </Ellipse>
 
+        <!-- Uppermost Satellite Action: Running Applications (emerges above orb controls) -->
+        <Button x:Name="RunningAppsSatellite"
+                AutomationProperties.AutomationId="OrbRunningAppsButton"
+                AutomationProperties.Name="Running Applications"
+                Tag="RunningApps"
+                Width="36"
+                Height="36"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Visibility="Collapsed"
+                Opacity="0"
+                IsHitTestVisible="False"
+                Focusable="False"
+                Cursor="Hand"
+                ToolTip="Running Apps"
+                RenderTransformOrigin="0.5,0.5"
+                MouseEnter="Satellite_MouseEnter"
+                MouseLeave="Satellite_MouseLeave"
+                PreviewMouseLeftButtonDown="Satellite_PreviewMouseLeftButtonDown"
+                PreviewMouseLeftButtonUp="Satellite_PreviewMouseLeftButtonUp"
+                Click="Satellite_Click">
+            <Button.RenderTransform>
+                <TransformGroup>
+                    <ScaleTransform x:Name="RunningAppsScale" ScaleX="0.62" ScaleY="0.62" />
+                    <TranslateTransform x:Name="RunningAppsTranslate" X="0" Y="0" />
+                </TransformGroup>
+            </Button.RenderTransform>
+            <Button.Template>
+                <ControlTemplate TargetType="Button">
+                    <Grid Width="36" Height="36" Background="{x:Null}">
+                        <Ellipse x:Name="PART_HoverGlow"
+                                 Width="48"
+                                 Height="48"
+                                 Margin="-6"
+                                 Opacity="0"
+                                 IsHitTestVisible="False">
+                            <Ellipse.Fill>
+                                <RadialGradientBrush>
+                                    <GradientStop Color="#7289CFF0" Offset="0.25" />
+                                    <GradientStop Color="#22B5E2FA" Offset="0.7" />
+                                    <GradientStop Color="#0089CFF0" Offset="1" />
+                                </RadialGradientBrush>
+                            </Ellipse.Fill>
+                        </Ellipse>
+
+                        <Ellipse Width="36"
+                                 Height="36"
+                                 Fill="#FF121418"
+                                 IsHitTestVisible="False">
+                            <Ellipse.CacheMode>
+                                <BitmapCache />
+                            </Ellipse.CacheMode>
+                            <Ellipse.Effect>
+                                <DropShadowEffect BlurRadius="14"
+                                                  ShadowDepth="2"
+                                                  Opacity="0.58"
+                                                  Color="#000000" />
+                            </Ellipse.Effect>
+                        </Ellipse>
+
+                        <Border Width="36"
+                                Height="36"
+                                CornerRadius="18"
+                                BorderThickness="1.25">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                    <GradientStop Color="#F2242830" Offset="0" />
+                                    <GradientStop Color="#F5121418" Offset="1" />
+                                </LinearGradientBrush>
+                            </Border.Background>
+                            <Border.BorderBrush>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                    <GradientStop Color="#AADCEAF6" Offset="0" />
+                                    <GradientStop Color="#9989CFF0" Offset="1" />
+                                </LinearGradientBrush>
+                            </Border.BorderBrush>
+                            <Grid>
+                                <Border x:Name="PART_HoverRim"
+                                        CornerRadius="18"
+                                        Margin="-1.25"
+                                        BorderThickness="1.5"
+                                        Opacity="0"
+                                        IsHitTestVisible="False">
+                                    <Border.Background>
+                                        <SolidColorBrush Color="#2489CFF0" />
+                                    </Border.Background>
+                                    <Border.BorderBrush>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                            <GradientStop Color="#FFBDE6FC" Offset="0" />
+                                            <GradientStop Color="#FF89CFF0" Offset="1" />
+                                        </LinearGradientBrush>
+                                    </Border.BorderBrush>
+                                </Border>
+                                <!-- Crisp layered app windows icon -->
+                                <Grid Width="15" Height="15" IsHitTestVisible="False">
+                                    <Border Width="10"
+                                            Height="9"
+                                            CornerRadius="2.5"
+                                            HorizontalAlignment="Right"
+                                            VerticalAlignment="Top"
+                                            BorderBrush="#AA89CFF0"
+                                            BorderThickness="1.35"
+                                            Background="#2A89CFF0" />
+                                    <Border Width="10.5"
+                                            Height="9.5"
+                                            CornerRadius="2.5"
+                                            HorizontalAlignment="Left"
+                                            VerticalAlignment="Bottom"
+                                            BorderBrush="#F0F3F6FA"
+                                            BorderThickness="1.45"
+                                            Background="#FF181C23">
+                                        <Border Height="1.8"
+                                                Width="5.2"
+                                                CornerRadius="0.9"
+                                                Background="#89CFF0"
+                                                HorizontalAlignment="Center"
+                                                VerticalAlignment="Top"
+                                                Margin="0,1.8,0,0" />
+                                    </Border>
+                                </Grid>
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </ControlTemplate>
+            </Button.Template>
+        </Button>
+
         <!-- Upper Satellite Action: Restart Windows (emerges above orb when expanded) -->
         <Button x:Name="RestartSatellite"
                 AutomationProperties.AutomationId="OrbRestartButton"
                 AutomationProperties.Name="Restart Windows"
+                Tag="Restart"
                 Width="36"
                 Height="36"
                 HorizontalAlignment="Center"
@@ -88,11 +216,11 @@
                 Cursor="Hand"
                 ToolTip="Restart Windows"
                 RenderTransformOrigin="0.5,0.5"
-                MouseEnter="RestartSatellite_MouseEnter"
-                MouseLeave="RestartSatellite_MouseLeave"
-                PreviewMouseLeftButtonDown="RestartSatellite_PreviewMouseLeftButtonDown"
-                PreviewMouseLeftButtonUp="RestartSatellite_PreviewMouseLeftButtonUp"
-                Click="RestartSatellite_Click">
+                MouseEnter="Satellite_MouseEnter"
+                MouseLeave="Satellite_MouseLeave"
+                PreviewMouseLeftButtonDown="Satellite_PreviewMouseLeftButtonDown"
+                PreviewMouseLeftButtonUp="Satellite_PreviewMouseLeftButtonUp"
+                Click="Satellite_Click">
             <Button.RenderTransform>
                 <TransformGroup>
                     <ScaleTransform x:Name="RestartScale" ScaleX="0.62" ScaleY="0.62" />
@@ -102,7 +230,7 @@
             <Button.Template>
                 <ControlTemplate TargetType="Button">
                     <Grid Width="36" Height="36" Background="{x:Null}">
-                        <Ellipse x:Name="RestartHoverGlow"
+                        <Ellipse x:Name="PART_HoverGlow"
                                  Width="48"
                                  Height="48"
                                  Margin="-6"
@@ -150,7 +278,7 @@
                                 </LinearGradientBrush>
                             </Border.BorderBrush>
                             <Grid>
-                                <Border x:Name="RestartHoverRim"
+                                <Border x:Name="PART_HoverRim"
                                         CornerRadius="18"
                                         Margin="-1.25"
                                         BorderThickness="1.5"
@@ -185,6 +313,7 @@
         <Button x:Name="ShutdownSatellite"
                 AutomationProperties.AutomationId="OrbShutdownButton"
                 AutomationProperties.Name="Shut Down Windows"
+                Tag="Shutdown"
                 Width="36"
                 Height="36"
                 HorizontalAlignment="Center"
@@ -196,11 +325,11 @@
                 Cursor="Hand"
                 ToolTip="Shut Down Windows"
                 RenderTransformOrigin="0.5,0.5"
-                MouseEnter="ShutdownSatellite_MouseEnter"
-                MouseLeave="ShutdownSatellite_MouseLeave"
-                PreviewMouseLeftButtonDown="ShutdownSatellite_PreviewMouseLeftButtonDown"
-                PreviewMouseLeftButtonUp="ShutdownSatellite_PreviewMouseLeftButtonUp"
-                Click="ShutdownSatellite_Click">
+                MouseEnter="Satellite_MouseEnter"
+                MouseLeave="Satellite_MouseLeave"
+                PreviewMouseLeftButtonDown="Satellite_PreviewMouseLeftButtonDown"
+                PreviewMouseLeftButtonUp="Satellite_PreviewMouseLeftButtonUp"
+                Click="Satellite_Click">
             <Button.RenderTransform>
                 <TransformGroup>
                     <ScaleTransform x:Name="ShutdownScale" ScaleX="0.62" ScaleY="0.62" />
@@ -210,7 +339,7 @@
             <Button.Template>
                 <ControlTemplate TargetType="Button">
                     <Grid Width="36" Height="36" Background="{x:Null}">
-                        <Ellipse x:Name="ShutdownHoverGlow"
+                        <Ellipse x:Name="PART_HoverGlow"
                                  Width="48"
                                  Height="48"
                                  Margin="-6"
@@ -258,7 +387,7 @@
                                 </LinearGradientBrush>
                             </Border.BorderBrush>
                             <Grid>
-                                <Border x:Name="ShutdownHoverRim"
+                                <Border x:Name="PART_HoverRim"
                                         CornerRadius="18"
                                         Margin="-1.25"
                                         BorderThickness="1.5"

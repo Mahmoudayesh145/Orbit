@@ -19,7 +19,7 @@ namespace OrbitLauncher.Views
     public partial class FloatingOrbWindow : Window
     {
         public const double WindowWidthDip = 88.0;
-        public const double WindowHeightDip = 280.0;
+        public const double WindowHeightDip = 360.0;
         public const double OrbVisualDipSize = 52.0;
         public const double SatelliteVisualDipSize = 36.0;
         private const double DragThresholdPx = 5.0;
@@ -27,20 +27,22 @@ namespace OrbitLauncher.Views
         private double _centerXPx;
         private double _centerYPx;
         private double _lastScaleFactor = 1.0;
+        private double _runningAppsOffsetYDip = -98.0;
         private double _restartOffsetYDip = -54.0;
         private double _shutdownOffsetYDip = 54.0;
         private bool _isPressed;
         private bool _isDragging;
         private bool _isExpanded;
         private bool _isHovered;
-        private bool _isRestartPressed;
-        private bool _isShutdownPressed;
+        private bool _isRunningAppsActive;
+        private Button _pressedSatelliteButton;
 
         private Point _mouseDownScreenPt;
         private Point _dragStartCenterPx;
         private EventHandler _glideHandler;
 
         public event Action OrbClicked;
+        public event Action RunningAppsRequested;
         public event Action<PowerActionKind> PowerActionRequested;
         public event Action DragStarted;
         public event Action<double, double> PositionCommitted;
@@ -180,26 +182,25 @@ namespace OrbitLauncher.Views
             if (_isExpanded)
             {
                 double satHalf = ((SatelliteVisualDipSize + 4.0) * scale) / 2.0;
-                double restartCy = _centerYPx + _restartOffsetYDip * scale;
-                double shutdownCy = _centerYPx + _shutdownOffsetYDip * scale;
-
-                if (screenPxX >= _centerXPx - satHalf && screenPxX <= _centerXPx + satHalf &&
-                    screenPxY >= restartCy - satHalf && screenPxY <= restartCy + satHalf)
+                double[] ys = new double[] { _runningAppsOffsetYDip, _restartOffsetYDip, _shutdownOffsetYDip };
+                for (int i = 0; i < ys.Length; i++)
                 {
-                    return true;
-                }
-
-                if (screenPxX >= _centerXPx - satHalf && screenPxX <= _centerXPx + satHalf &&
-                    screenPxY >= shutdownCy - satHalf && screenPxY <= shutdownCy + satHalf)
-                {
-                    return true;
+                    double cy = _centerYPx + ys[i] * scale;
+                    if (screenPxX >= _centerXPx - satHalf && screenPxX <= _centerXPx + satHalf &&
+                        screenPxY >= cy - satHalf && screenPxY <= cy + satHalf)
+                    {
+                        return true;
+                    }
                 }
             }
 
             return false;
         }
 
-        private void ComputeSatelliteOffsetsDip(out double restartOffsetDip, out double shutdownOffsetDip)
+        private void ComputeSatelliteOffsetsDip(
+            out double runningAppsOffsetDip,
+            out double restartOffsetDip,
+            out double shutdownOffsetDip)
         {
             List<MonitorInfoModel> monitors = WindowPositioningService.GetAllMonitors();
             MonitorInfoModel mon = WindowPositioningService.FindMonitorForPoint(_centerXPx, _centerYPx, monitors);
@@ -209,24 +210,35 @@ namespace OrbitLauncher.Views
             double availBelowDip = (mon.WorkArea.Bottom - _centerYPx) / scale;
             const double singleNeededDip = 54.0 + 18.0 + 4.0;
             const double doubleNeededDip = 98.0 + 18.0 + 4.0;
+            const double tripleNeededDip = 142.0 + 18.0 + 4.0;
 
-            if (availAboveDip >= singleNeededDip && availBelowDip >= singleNeededDip)
+            if (availAboveDip >= doubleNeededDip && availBelowDip >= singleNeededDip)
             {
+                runningAppsOffsetDip = -98.0;
                 restartOffsetDip = -54.0;
                 shutdownOffsetDip = 54.0;
             }
-            else if (availBelowDip < singleNeededDip && availAboveDip >= doubleNeededDip)
+            else if (availBelowDip < singleNeededDip && availAboveDip >= tripleNeededDip)
             {
+                runningAppsOffsetDip = -142.0;
                 restartOffsetDip = -98.0;
                 shutdownOffsetDip = -54.0;
             }
-            else if (availAboveDip < singleNeededDip && availBelowDip >= doubleNeededDip)
+            else if (availAboveDip >= singleNeededDip && availBelowDip >= doubleNeededDip)
             {
-                restartOffsetDip = 54.0;
-                shutdownOffsetDip = 98.0;
+                restartOffsetDip = -54.0;
+                shutdownOffsetDip = 54.0;
+                runningAppsOffsetDip = 98.0;
+            }
+            else if (availAboveDip < singleNeededDip && availBelowDip >= tripleNeededDip)
+            {
+                runningAppsOffsetDip = 54.0;
+                restartOffsetDip = 98.0;
+                shutdownOffsetDip = 142.0;
             }
             else
             {
+                runningAppsOffsetDip = -98.0;
                 restartOffsetDip = -54.0;
                 shutdownOffsetDip = 54.0;
             }
@@ -281,19 +293,34 @@ namespace OrbitLauncher.Views
             }
         }
 
+        public void SetRunningAppsActive(bool active)
+        {
+            _isRunningAppsActive = active;
+            if (_isExpanded)
+            {
+                AnimateSatelliteHover(RunningAppsSatellite, active || RunningAppsSatellite.IsMouseOver);
+            }
+        }
+
         private void AnimateSatellites(bool show)
         {
             if (show)
             {
-                ComputeSatelliteOffsetsDip(out _restartOffsetYDip, out _shutdownOffsetYDip);
+                ComputeSatelliteOffsetsDip(out _runningAppsOffsetYDip, out _restartOffsetYDip, out _shutdownOffsetYDip);
 
-                AnimateSatelliteOpen(RestartSatellite, RestartScale, RestartTranslate, _restartOffsetYDip, 0);
-                AnimateSatelliteOpen(ShutdownSatellite, ShutdownScale, ShutdownTranslate, _shutdownOffsetYDip, 32);
+                AnimateSatelliteOpen(RunningAppsSatellite, RunningAppsScale, RunningAppsTranslate, _runningAppsOffsetYDip, 0);
+                AnimateSatelliteOpen(RestartSatellite, RestartScale, RestartTranslate, _restartOffsetYDip, 24);
+                AnimateSatelliteOpen(ShutdownSatellite, ShutdownScale, ShutdownTranslate, _shutdownOffsetYDip, 48);
+                if (_isRunningAppsActive)
+                {
+                    AnimateSatelliteHover(RunningAppsSatellite, true);
+                }
             }
             else
             {
-                _isRestartPressed = false;
-                _isShutdownPressed = false;
+                _pressedSatelliteButton = null;
+                _isRunningAppsActive = false;
+                AnimateSatelliteClose(RunningAppsSatellite, RunningAppsScale, RunningAppsTranslate);
                 AnimateSatelliteClose(RestartSatellite, RestartScale, RestartTranslate);
                 AnimateSatelliteClose(ShutdownSatellite, ShutdownScale, ShutdownTranslate);
             }
@@ -618,99 +645,93 @@ namespace OrbitLauncher.Views
             if (handler != null) handler();
         }
 
-        private void AnimateSatelliteHover(
-            Button button,
-            ScaleTransform scale,
-            bool hovered)
+        private ScaleTransform GetSatelliteScaleTransform(Button button)
         {
-            QuarticEase ease = new QuarticEase { EasingMode = EasingMode.EaseOut };
-            TimeSpan dur = TimeSpan.FromMilliseconds(hovered ? 190 : 180);
+            if (button == RunningAppsSatellite) return RunningAppsScale;
+            if (button == RestartSatellite) return RestartScale;
+            if (button == ShutdownSatellite) return ShutdownScale;
+            return null;
+        }
 
-            double s = hovered ? 1.12 : 1.0;
+        private void AnimateSatelliteHover(Button button, bool hovered)
+        {
+            ScaleTransform scale = GetSatelliteScaleTransform(button);
+            if (scale == null) return;
+
+            bool keepActive = hovered || (button == RunningAppsSatellite && _isRunningAppsActive);
+            QuarticEase ease = new QuarticEase { EasingMode = EasingMode.EaseOut };
+            TimeSpan dur = TimeSpan.FromMilliseconds(keepActive ? 190 : 180);
+
+            double s = hovered ? 1.12 : (keepActive ? 1.06 : 1.0);
             scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(s, dur) { EasingFunction = ease });
             scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(s, dur) { EasingFunction = ease });
 
-            if (button != null && button.Template != null)
+            if (button.Template != null)
             {
-                UIElement glow = button.Template.FindName(button == RestartSatellite ? "RestartHoverGlow" : "ShutdownHoverGlow", button) as UIElement;
-                UIElement rim = button.Template.FindName(button == RestartSatellite ? "RestartHoverRim" : "ShutdownHoverRim", button) as UIElement;
-                if (glow != null) glow.BeginAnimation(OpacityProperty, new DoubleAnimation(hovered ? 1.0 : 0.0, dur) { EasingFunction = ease });
-                if (rim != null) rim.BeginAnimation(OpacityProperty, new DoubleAnimation(hovered ? 1.0 : 0.0, dur) { EasingFunction = ease });
+                UIElement glow = button.Template.FindName("PART_HoverGlow", button) as UIElement;
+                UIElement rim = button.Template.FindName("PART_HoverRim", button) as UIElement;
+                if (glow != null) glow.BeginAnimation(OpacityProperty, new DoubleAnimation(keepActive ? 1.0 : 0.0, dur) { EasingFunction = ease });
+                if (rim != null) rim.BeginAnimation(OpacityProperty, new DoubleAnimation(keepActive ? 1.0 : 0.0, dur) { EasingFunction = ease });
             }
         }
 
-        private void RestartSatellite_MouseEnter(object sender, MouseEventArgs e)
+        private void Satellite_MouseEnter(object sender, MouseEventArgs e)
         {
-            if (!_isExpanded || _isRestartPressed) return;
-            AnimateSatelliteHover(RestartSatellite, RestartScale, true);
+            Button btn = sender as Button;
+            if (!_isExpanded || btn == null || _pressedSatelliteButton == btn) return;
+            AnimateSatelliteHover(btn, true);
         }
 
-        private void RestartSatellite_MouseLeave(object sender, MouseEventArgs e)
+        private void Satellite_MouseLeave(object sender, MouseEventArgs e)
         {
-            _isRestartPressed = false;
-            if (!_isExpanded) return;
-            AnimateSatelliteHover(RestartSatellite, RestartScale, false);
+            Button btn = sender as Button;
+            if (_pressedSatelliteButton == btn) _pressedSatelliteButton = null;
+            if (!_isExpanded || btn == null) return;
+            AnimateSatelliteHover(btn, false);
         }
 
-        private void RestartSatellite_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        private void Satellite_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
-            if (!_isExpanded) return;
-            _isRestartPressed = true;
+            Button btn = sender as Button;
+            ScaleTransform scale = GetSatelliteScaleTransform(btn);
+            if (!_isExpanded || btn == null || scale == null) return;
+
+            _pressedSatelliteButton = btn;
             CubicEase ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-            RestartScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.90, TimeSpan.FromMilliseconds(80)) { EasingFunction = ease });
-            RestartScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.90, TimeSpan.FromMilliseconds(80)) { EasingFunction = ease });
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.90, TimeSpan.FromMilliseconds(80)) { EasingFunction = ease });
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.90, TimeSpan.FromMilliseconds(80)) { EasingFunction = ease });
         }
 
-        private void RestartSatellite_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+        private void Satellite_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
         {
-            if (!_isRestartPressed) return;
-            _isRestartPressed = false;
-            AnimateSatelliteHover(RestartSatellite, RestartScale, RestartSatellite.IsMouseOver);
+            Button btn = sender as Button;
+            if (btn == null || _pressedSatelliteButton != btn) return;
+            _pressedSatelliteButton = null;
+            AnimateSatelliteHover(btn, btn.IsMouseOver);
         }
 
-        private void RestartSatellite_Click(object sender, RoutedEventArgs e)
+        private void Satellite_Click(object sender, RoutedEventArgs e)
         {
-            if (!_isExpanded) return;
+            Button btn = sender as Button;
+            if (!_isExpanded || btn == null) return;
             e.Handled = true;
-            Action<PowerActionKind> handler = PowerActionRequested;
-            if (handler != null) handler(PowerActionKind.Restart);
-        }
 
-        private void ShutdownSatellite_MouseEnter(object sender, MouseEventArgs e)
-        {
-            if (!_isExpanded || _isShutdownPressed) return;
-            AnimateSatelliteHover(ShutdownSatellite, ShutdownScale, true);
-        }
-
-        private void ShutdownSatellite_MouseLeave(object sender, MouseEventArgs e)
-        {
-            _isShutdownPressed = false;
-            if (!_isExpanded) return;
-            AnimateSatelliteHover(ShutdownSatellite, ShutdownScale, false);
-        }
-
-        private void ShutdownSatellite_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-        {
-            if (!_isExpanded) return;
-            _isShutdownPressed = true;
-            CubicEase ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-            ShutdownScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.90, TimeSpan.FromMilliseconds(80)) { EasingFunction = ease });
-            ShutdownScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.90, TimeSpan.FromMilliseconds(80)) { EasingFunction = ease });
-        }
-
-        private void ShutdownSatellite_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
-        {
-            if (!_isShutdownPressed) return;
-            _isShutdownPressed = false;
-            AnimateSatelliteHover(ShutdownSatellite, ShutdownScale, ShutdownSatellite.IsMouseOver);
-        }
-
-        private void ShutdownSatellite_Click(object sender, RoutedEventArgs e)
-        {
-            if (!_isExpanded) return;
-            e.Handled = true;
-            Action<PowerActionKind> handler = PowerActionRequested;
-            if (handler != null) handler(PowerActionKind.Shutdown);
+            string tag = btn.Tag as string;
+            if (string.Equals(tag, "RunningApps", StringComparison.OrdinalIgnoreCase))
+            {
+                Action handler = RunningAppsRequested;
+                if (handler != null) handler();
+            }
+            else if (string.Equals(tag, "Restart", StringComparison.OrdinalIgnoreCase))
+            {
+                Action<PowerActionKind> handler = PowerActionRequested;
+                if (handler != null) handler(PowerActionKind.Restart);
+            }
+            else if (string.Equals(tag, "Shutdown", StringComparison.OrdinalIgnoreCase))
+            {
+                Action<PowerActionKind> handler = PowerActionRequested;
+                if (handler != null) handler(PowerActionKind.Shutdown);
+            }
         }
     }
 }

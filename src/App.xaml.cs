@@ -111,6 +111,7 @@ namespace OrbitLauncher
             }
 
             _orbWindow.OrbClicked += ToggleLauncherPanel;
+            _orbWindow.RunningAppsRequested += HandleRunningAppsRequested;
             _orbWindow.PowerActionRequested += HandlePowerActionRequested;
             _orbWindow.DragStarted += delegate
             {
@@ -150,6 +151,13 @@ namespace OrbitLauncher
             _panelWindow.ExpandedChanged += delegate(bool expanded)
             {
                 _orbWindow.SetExpandedState(expanded);
+            };
+            _panelWindow.RunningAppsStateChanged += delegate(bool active)
+            {
+                if (_orbWindow != null)
+                {
+                    _orbWindow.SetRunningAppsActive(active);
+                }
             };
             _panelWindow.ResetPositionRequested += ResetOrbPosition;
             _panelWindow.ExitRequested += ExitApplication;
@@ -252,6 +260,13 @@ namespace OrbitLauncher
                     }
                 }
             };
+        }
+
+        private void HandleRunningAppsRequested()
+        {
+            if (_panelWindow == null || _orbWindow == null) return;
+            _orbWindow.EnsureVisibleOnValidMonitor();
+            _panelWindow.ToggleRunningAppsView(_orbWindow.GetOrbVisualRectPx());
         }
 
         private void HandlePowerActionRequested(PowerActionKind action)

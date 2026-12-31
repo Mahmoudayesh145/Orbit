@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
 using System.Text;
+using System.Threading;
 using System.Windows;
 using System.Windows.Media.Imaging;
 using OrbitLauncher.Interop;
@@ -33,6 +35,7 @@ namespace OrbitLauncher.Tests
             Run("AppLauncher_MissingAndBrokenShortcutHandling", TestMissingPathHandling);
             Run("StartupService_ToggleSafety", TestStartupToggleReadOnly);
             Run("SystemPower_RestartAndShutdownCommandSpecs", TestSystemPowerCommandSpecs);
+            Run("RunningApps_EnumerateAndGracefulClose", TestRunningAppsEnumerateAndClose);
 
             Console.WriteLine(string.Format("Results: {0} passed, {1} failed", _passed, _failed));
             return _failed == 0 ? 0 : 1;
@@ -419,6 +422,69 @@ namespace OrbitLauncher.Tests
                    string.Equals(shutdown.FileName, "shutdown.exe", StringComparison.OrdinalIgnoreCase) &&
                    string.Equals(shutdown.Arguments, "/s /t 0", StringComparison.Ordinal),
                 "Shutdown command spec mismatch.");
+        }
+
+        private static void TestRunningAppsEnumerateAndClose()
+        {
+            string uniqueTitle = "OrbitTestWindow_" + Guid.NewGuid().ToString("N").Substring(0, 8);
+            string psScript = "Add-Type -AssemblyName System.Windows.Forms; " +
+                              "$f = New-Object System.Windows.Forms.Form; " +
+                              "$f.Text = '" + uniqueTitle + "'; " +
+                              "$f.Width = 220; $f.Height = 140; " +
+                              "$f.ShowInTaskbar = $true; $f.StartPosition = 'Manual'; " +
+                              "$f.Location = New-Object System.Drawing.Point(80, 80); " +
+                              "[System.Windows.Forms.Application]::Run($f)";
+
+            Process helper = null;
+            try
+            {
+                helper = Process.Start(new ProcessStartInfo
+                {
+                    FileName = "powershell.exe",
+                    Arguments = "-NoProfile -ExecutionPolicy Bypass -Command \"" + psScript + "\"",
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                });
+
+                RunningAppInfo target = null;
+                for (int i = 0; i < 40; i++)
+                {
+                    Thread.Sleep(150);
+                    List<RunningAppInfo> running = RunningAppsService.EnumerateRunningApps(null);
+                    for (int j = 0; j < running.Count; j++)
+                    {
+                        if (string.Equals(running[j].Title, uniqueTitle, StringComparison.Ordinal))
+                        {
+                            target = running[j];
+                            break;
+                        }
+                    }
+                    if (target != null) break;
+                }
+
+                Assert(target != null && target.WindowHandle != IntPtr.Zero,
+                    "Expected EnumerateRunningApps to discover test window " + uniqueTitle);
+                Assert(target.Icon != null, "Expected non-null icon on enumerated RunningAppInfo.");
+
+                CloseAppOutcome closeRes = RunningAppsService.CloseAppWindow(target);
+                Assert(closeRes != null && closeRes.WindowClosed,
+                    "Expected CloseAppWindow to close test window gracefully.");
+
+                bool exited = helper.WaitForExit(3000);
+                Assert(exited, "Expected helper process to exit after WM_CLOSE.");
+            }
+            finally
+            {
+                if (helper != null)
+                {
+                    try
+                    {
+                        if (!helper.HasExited) helper.Kill();
+                    }
+                    catch { }
+                    helper.Dispose();
+                }
+            }
         }
 
         #region Test Helper COM ShellLink Writer

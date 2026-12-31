@@ -41,12 +41,17 @@ namespace OrbitLauncher.Views
         private bool _isAnimatingOut;
         private bool _isSettingsOpen;
         private bool _isAddModeOpen;
+        private bool _isRunningAppsOpen;
         private bool _isModalOrDragActive;
         private bool _isTileContextMenuOpen;
 
         private readonly ObservableCollection<InstalledAppPickItem> _filteredInstalledApps = new ObservableCollection<InstalledAppPickItem>();
         private List<InstalledAppPickItem> _allInstalledAppsCache;
         private bool _isLoadingInstalledApps;
+
+        private readonly ObservableCollection<RunningAppInfo> _visibleRunningApps = new ObservableCollection<RunningAppInfo>();
+        private List<RunningAppInfo> _allRunningAppsCache = new List<RunningAppInfo>();
+        private bool _isLoadingRunningApps;
 
         private Point _tileMouseDownPoint;
         private AppEntry _dragSourceEntry;
@@ -61,6 +66,7 @@ namespace OrbitLauncher.Views
         private NativeMethods.LowLevelMouseProc _mouseHookDelegate;
 
         public event Action<bool> ExpandedChanged;
+        public event Action<bool> RunningAppsStateChanged;
         public event Action ResetPositionRequested;
         public event Action ExitRequested;
         public event PropertyChangedEventHandler PropertyChanged;
@@ -88,6 +94,7 @@ namespace OrbitLauncher.Views
             DataContext = this;
             AppsItemsControl.ItemsSource = _visibleApps;
             InstalledAppsList.ItemsSource = _filteredInstalledApps;
+            RunningAppsList.ItemsSource = _visibleRunningApps;
             SourceInitialized += OnSourceInitialized;
             Closed += delegate { UninstallOutsideClickHook(); };
 
@@ -109,6 +116,7 @@ namespace OrbitLauncher.Views
             _isExpanded = true;
             _isSettingsOpen = false;
             _isAddModeOpen = false;
+            _isRunningAppsOpen = false;
             UpdateSettingsModeUi();
 
             RefreshAllEntriesState();
@@ -268,6 +276,7 @@ namespace OrbitLauncher.Views
         private void EnterAddMode()
         {
             _isSettingsOpen = false;
+            _isRunningAppsOpen = false;
             _isAddModeOpen = true;
             UpdateSettingsModeUi();
             RepositionNearLastOrbIfExpanded();
@@ -278,6 +287,31 @@ namespace OrbitLauncher.Views
             }), System.Windows.Threading.DispatcherPriority.Input);
 
             EnsureInstalledAppsLoaded();
+        }
+
+        public void ToggleRunningAppsView(PixelRect orbVisualRectPx)
+        {
+            if (!_isExpanded)
+            {
+                ExpandNearOrb(orbVisualRectPx);
+            }
+
+            if (_isRunningAppsOpen)
+            {
+                _isRunningAppsOpen = false;
+                UpdateSettingsModeUi();
+                RepositionNearLastOrbIfExpanded();
+            }
+            else
+            {
+                _isAddModeOpen = false;
+                _isSettingsOpen = false;
+                _isRunningAppsOpen = true;
+                RunningSearchBox.Text = string.Empty;
+                UpdateSettingsModeUi();
+                RepositionNearLastOrbIfExpanded();
+                EnsureRunningAppsLoaded();
+            }
         }
 
         private void OpenFileBrowserPicker()
@@ -749,7 +783,7 @@ namespace OrbitLauncher.Views
 
         private void UpdateEmptyStateUi()
         {
-            if (_isSettingsOpen || _isAddModeOpen)
+            if (_isSettingsOpen || _isAddModeOpen || _isRunningAppsOpen)
             {
                 AppsScrollViewer.Visibility = Visibility.Collapsed;
                 EmptyStateBox.Visibility = Visibility.Collapsed;
@@ -777,9 +811,22 @@ namespace OrbitLauncher.Views
 
         private void UpdateSettingsModeUi()
         {
-            if (_isAddModeOpen)
+            if (_isRunningAppsOpen)
+            {
+                HeaderTitle.Text = "Running Apps";
+                RunningAppsPanel.Visibility = Visibility.Visible;
+                AddAppPanel.Visibility = Visibility.Collapsed;
+                SettingsPanel.Visibility = Visibility.Collapsed;
+                AppsScrollViewer.Visibility = Visibility.Collapsed;
+                EmptyStateBox.Visibility = Visibility.Collapsed;
+                CategoryBar.Visibility = Visibility.Collapsed;
+                AnimateSubViewEntrance(RunningAppsPanel, RunningAppsTranslate);
+                AnimateFooterHint(false, "Click window to focus • Click ✕ to close app");
+            }
+            else if (_isAddModeOpen)
             {
                 HeaderTitle.Text = "Add Applications";
+                RunningAppsPanel.Visibility = Visibility.Collapsed;
                 AddAppPanel.Visibility = Visibility.Visible;
                 SettingsPanel.Visibility = Visibility.Collapsed;
                 AppsScrollViewer.Visibility = Visibility.Collapsed;
@@ -791,6 +838,7 @@ namespace OrbitLauncher.Views
             else if (_isSettingsOpen)
             {
                 HeaderTitle.Text = "Settings";
+                RunningAppsPanel.Visibility = Visibility.Collapsed;
                 AddAppPanel.Visibility = Visibility.Collapsed;
                 SettingsPanel.Visibility = Visibility.Visible;
                 AppsScrollViewer.Visibility = Visibility.Collapsed;
@@ -806,6 +854,7 @@ namespace OrbitLauncher.Views
             else
             {
                 HeaderTitle.Text = "Applications";
+                RunningAppsPanel.Visibility = Visibility.Collapsed;
                 AddAppPanel.Visibility = Visibility.Collapsed;
                 SettingsPanel.Visibility = Visibility.Collapsed;
                 RebuildCategoryBar();
@@ -816,6 +865,12 @@ namespace OrbitLauncher.Views
                 }
                 AnimateFooterHint(false, "Click icon to launch • Drag to reorder");
                 PlayTilesEntranceAnimation();
+            }
+
+            Action<bool> runningHandler = RunningAppsStateChanged;
+            if (runningHandler != null)
+            {
+                runningHandler(_isRunningAppsOpen);
             }
         }
 
@@ -1092,7 +1147,13 @@ namespace OrbitLauncher.Views
             if (e.Key == Key.Escape)
             {
                 e.Handled = true;
-                if (_isAddModeOpen)
+                if (_isRunningAppsOpen)
+                {
+                    _isRunningAppsOpen = false;
+                    UpdateSettingsModeUi();
+                    RepositionNearLastOrbIfExpanded();
+                }
+                else if (_isAddModeOpen)
                 {
                     _isAddModeOpen = false;
                     UpdateSettingsModeUi();
@@ -1205,9 +1266,294 @@ namespace OrbitLauncher.Views
         private void SettingsButton_Click(object sender, RoutedEventArgs e)
         {
             _isAddModeOpen = false;
+            _isRunningAppsOpen = false;
             _isSettingsOpen = !_isSettingsOpen;
             UpdateSettingsModeUi();
             RepositionNearLastOrbIfExpanded();
+        }
+
+        private void EnsureRunningAppsLoaded()
+        {
+            if (_isLoadingRunningApps) return;
+            _isLoadingRunningApps = true;
+
+            List<AppEntry> snapshot = new List<AppEntry>(_config.Apps);
+            Thread worker = new Thread(delegate()
+            {
+                List<RunningAppInfo> found = RunningAppsService.EnumerateRunningApps(snapshot);
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    _isLoadingRunningApps = false;
+                    _allRunningAppsCache = found ?? new List<RunningAppInfo>();
+                    FilterRunningAppsList();
+                    RepositionNearLastOrbIfExpanded();
+                }));
+            });
+            worker.IsBackground = true;
+            worker.Start();
+        }
+
+        private void FilterRunningAppsList()
+        {
+            string query = RunningSearchBox.Text != null ? RunningSearchBox.Text.Trim() : string.Empty;
+            RunningSearchPlaceholder.Visibility = string.IsNullOrEmpty(query) ? Visibility.Visible : Visibility.Collapsed;
+
+            _visibleRunningApps.Clear();
+            int idx = 0;
+            for (int i = 0; i < _allRunningAppsCache.Count; i++)
+            {
+                RunningAppInfo app = _allRunningAppsCache[i];
+                bool matches = string.IsNullOrEmpty(query) ||
+                               (!string.IsNullOrEmpty(app.DisplayName) && app.DisplayName.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0) ||
+                               (!string.IsNullOrEmpty(app.SubLabel) && app.SubLabel.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0) ||
+                               (!string.IsNullOrEmpty(app.ProcessName) && app.ProcessName.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0);
+                if (matches)
+                {
+                    app.EntranceIndex = idx++;
+                    _visibleRunningApps.Add(app);
+                }
+            }
+
+            int total = _visibleRunningApps.Count;
+            RunningCountText.Text = total == 1 ? "1 active" : (total + " active");
+            RunningEmptyText.Visibility = total == 0 ? Visibility.Visible : Visibility.Collapsed;
+            RunningAppsScroll.Visibility = total > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void RunningSearchBox_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            FilterRunningAppsList();
+        }
+
+        private void RefreshRunningButton_Click(object sender, RoutedEventArgs e)
+        {
+            EnsureRunningAppsLoaded();
+        }
+
+        private void CloseRunningAppsPanel_Click(object sender, RoutedEventArgs e)
+        {
+            _isRunningAppsOpen = false;
+            UpdateSettingsModeUi();
+            RepositionNearLastOrbIfExpanded();
+        }
+
+        private void RunningRowBorder_Loaded(object sender, RoutedEventArgs e)
+        {
+            Border bd = sender as Border;
+            RunningAppInfo info = bd != null ? bd.DataContext as RunningAppInfo : null;
+            if (bd == null || info == null) return;
+
+            ScaleTransform rowScale;
+            TranslateTransform rowTrans;
+            EnsureMutableTransformPair(bd, out rowScale, out rowTrans);
+
+            bd.Opacity = 0.0;
+            if (rowTrans != null) rowTrans.Y = 12.0;
+
+            int delayMs = Math.Min(info.EntranceIndex * 22, 140);
+            TimeSpan delay = TimeSpan.FromMilliseconds(delayMs);
+            QuarticEase easeOut = new QuarticEase { EasingMode = EasingMode.EaseOut };
+
+            bd.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(220))
+            {
+                BeginTime = delay,
+                EasingFunction = easeOut
+            });
+            if (rowTrans != null)
+            {
+                rowTrans.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(12.0, 0.0, TimeSpan.FromMilliseconds(250))
+                {
+                    BeginTime = delay,
+                    EasingFunction = easeOut
+                });
+            }
+        }
+
+        private void RunningRowBorder_MouseEnter(object sender, MouseEventArgs e)
+        {
+            Border bd = sender as Border;
+            RunningAppInfo info = bd != null ? bd.DataContext as RunningAppInfo : null;
+            if (bd == null || (info != null && info.IsClosing)) return;
+
+            bd.Background = new SolidColorBrush(Color.FromArgb(30, 137, 207, 240));
+            bd.BorderBrush = new SolidColorBrush(Color.FromArgb(95, 137, 207, 240));
+
+            ScaleTransform rowScale;
+            TranslateTransform rowTrans;
+            EnsureMutableTransformPair(bd, out rowScale, out rowTrans);
+            if (rowTrans != null)
+            {
+                QuarticEase ease = new QuarticEase { EasingMode = EasingMode.EaseOut };
+                rowTrans.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(3.0, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease });
+            }
+            AnimateFooterHint(true, "Click row to focus • Click ✕ to close " + (info != null ? info.DisplayName : "app"));
+        }
+
+        private void RunningRowBorder_MouseLeave(object sender, MouseEventArgs e)
+        {
+            Border bd = sender as Border;
+            RunningAppInfo info = bd != null ? bd.DataContext as RunningAppInfo : null;
+            if (bd == null || (info != null && info.IsClosing)) return;
+
+            bd.Background = new SolidColorBrush(Color.FromArgb(14, 255, 255, 255));
+            bd.BorderBrush = new SolidColorBrush(Color.FromArgb(22, 255, 255, 255));
+
+            ScaleTransform rowScale;
+            TranslateTransform rowTrans;
+            EnsureMutableTransformPair(bd, out rowScale, out rowTrans);
+            if (rowTrans != null)
+            {
+                CubicEase ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+                rowTrans.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(160)) { EasingFunction = ease });
+            }
+            AnimateFooterHint(false, "Click window to focus • Click ✕ to close app");
+        }
+
+        private void RunningRowBorder_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+        {
+            Border bd = sender as Border;
+            RunningAppInfo info = bd != null ? bd.DataContext as RunningAppInfo : null;
+            if (info == null || info.IsClosing) return;
+
+            RunningAppsService.FocusAppWindow(info.WindowHandle);
+            if (_config.CollapseOnLaunch)
+            {
+                Collapse(false);
+            }
+        }
+
+        private void CloseRunningAppButton_Click(object sender, RoutedEventArgs e)
+        {
+            e.Handled = true;
+            DependencyObject src = sender as DependencyObject;
+            Border rowBorder = FindAncestorBorder(src, "RunningRowBorder");
+            FrameworkElement fe = sender as FrameworkElement;
+            RunningAppInfo info = fe != null ? fe.DataContext as RunningAppInfo : null;
+            CloseRunningAppAnimated(info, rowBorder, false);
+        }
+
+        private void RunningRowSwitch_Click(object sender, RoutedEventArgs e)
+        {
+            RunningAppInfo info = GetRunningAppFromMenuItem(sender);
+            if (info != null)
+            {
+                RunningAppsService.FocusAppWindow(info.WindowHandle);
+                if (_config.CollapseOnLaunch) Collapse(false);
+            }
+        }
+
+        private void RunningRowCloseMenu_Click(object sender, RoutedEventArgs e)
+        {
+            RunningAppInfo info = GetRunningAppFromMenuItem(sender);
+            CloseRunningAppAnimated(info, FindRowContainer(info), false);
+        }
+
+        private void RunningRowForceQuit_Click(object sender, RoutedEventArgs e)
+        {
+            RunningAppInfo info = GetRunningAppFromMenuItem(sender);
+            CloseRunningAppAnimated(info, FindRowContainer(info), true);
+        }
+
+        private void CloseRunningAppAnimated(RunningAppInfo info, Border rowBorder, bool forceQuit)
+        {
+            if (info == null || info.IsClosing) return;
+            info.IsClosing = true;
+
+            if (rowBorder != null)
+            {
+                ScaleTransform rowScale;
+                TranslateTransform rowTrans;
+                EnsureMutableTransformPair(rowBorder, out rowScale, out rowTrans);
+                CubicEase easeOut = new CubicEase { EasingMode = EasingMode.EaseOut };
+                TimeSpan dur = TimeSpan.FromMilliseconds(180);
+                rowBorder.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, dur) { EasingFunction = easeOut });
+                if (rowTrans != null)
+                {
+                    rowTrans.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(24.0, dur) { EasingFunction = easeOut });
+                }
+            }
+
+            Thread closeThread = new Thread(delegate()
+            {
+                bool closed = false;
+                string err = string.Empty;
+                if (forceQuit)
+                {
+                    closed = RunningAppsService.ForceCloseProcess(info, out err);
+                }
+                else
+                {
+                    CloseAppOutcome outcome = RunningAppsService.CloseAppWindow(info);
+                    closed = outcome.WindowClosed;
+                    err = outcome.ErrorMessage;
+                }
+
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    if (closed)
+                    {
+                        HideAlert();
+                        _allRunningAppsCache.Remove(info);
+                        _visibleRunningApps.Remove(info);
+                        int total = _visibleRunningApps.Count;
+                        RunningCountText.Text = total == 1 ? "1 active" : (total + " active");
+                        RunningEmptyText.Visibility = total == 0 ? Visibility.Visible : Visibility.Collapsed;
+                        RunningAppsScroll.Visibility = total > 0 ? Visibility.Visible : Visibility.Collapsed;
+                        RepositionNearLastOrbIfExpanded();
+                    }
+                    else
+                    {
+                        info.IsClosing = false;
+                        if (rowBorder != null)
+                        {
+                            ScaleTransform rs;
+                            TranslateTransform rt;
+                            EnsureMutableTransformPair(rowBorder, out rs, out rt);
+                            rowBorder.BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(160)));
+                            if (rt != null) rt.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(160)));
+                        }
+                        if (!string.IsNullOrEmpty(err))
+                        {
+                            ShowMissingAlert(null, err);
+                        }
+                    }
+                }));
+            });
+            closeThread.IsBackground = true;
+            closeThread.Start();
+        }
+
+        private static Border FindAncestorBorder(DependencyObject start, string name)
+        {
+            DependencyObject cur = start;
+            while (cur != null)
+            {
+                Border bd = cur as Border;
+                if (bd != null && string.Equals(bd.Name, name, StringComparison.Ordinal))
+                {
+                    return bd;
+                }
+                cur = VisualTreeHelper.GetParent(cur);
+            }
+            return null;
+        }
+
+        private Border FindRowContainer(RunningAppInfo info)
+        {
+            if (info == null) return null;
+            DependencyObject container = RunningAppsList.ItemContainerGenerator.ContainerFromItem(info);
+            ContentPresenter cp = container as ContentPresenter;
+            if (cp == null) return null;
+            int count = VisualTreeHelper.GetChildrenCount(cp);
+            return count > 0 ? VisualTreeHelper.GetChild(cp, 0) as Border : null;
+        }
+
+        private static RunningAppInfo GetRunningAppFromMenuItem(object sender)
+        {
+            MenuItem mi = sender as MenuItem;
+            ContextMenu cm = mi != null ? mi.Parent as ContextMenu : null;
+            FrameworkElement target = cm != null ? cm.PlacementTarget as FrameworkElement : null;
+            return target != null ? target.DataContext as RunningAppInfo : null;
         }
 
         private void AutostartCheck_Click(object sender, RoutedEventArgs e)
