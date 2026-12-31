@@ -41,8 +41,9 @@
                                 <Setter TargetName="Track" Property="Background">
                                     <Setter.Value>
                                         <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                            <GradientStop Color="#7C8CFF" Offset="0" />
-                                            <GradientStop Color="#5CE1E6" Offset="1" />
+                                            <GradientStop Color="#8B9BFF" Offset="0" />
+                                            <GradientStop Color="#5CE1E6" Offset="0.55" />
+                                            <GradientStop Color="#E879F9" Offset="1" />
                                         </LinearGradientBrush>
                                     </Setter.Value>
                                 </Setter>
@@ -100,12 +101,18 @@
                 MaxHeight="452"
                 CornerRadius="18"
                 Background="{StaticResource PanelBgBrush}"
-                BorderBrush="{StaticResource BorderSubtleBrush}"
-                BorderThickness="1"
+                BorderThickness="1.2"
                 AllowDrop="True"
                 DragOver="PanelCard_DragOver"
                 Drop="PanelCard_Drop"
                 RenderTransformOrigin="0.5,0.5">
+            <Border.BorderBrush>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                    <GradientStop Color="#668B9BFF" Offset="0" />
+                    <GradientStop Color="#555CE1E6" Offset="0.5" />
+                    <GradientStop Color="#4CE879F9" Offset="1" />
+                </LinearGradientBrush>
+            </Border.BorderBrush>
             <Border.RenderTransform>
                 <TransformGroup>
                     <ScaleTransform x:Name="PanelScale" ScaleX="1" ScaleY="1" />
@@ -133,11 +140,12 @@
                     </Grid.ColumnDefinitions>
 
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Border Width="8" Height="8" CornerRadius="4" Margin="0,1,8,0">
+                        <Border Width="9" Height="9" CornerRadius="4.5" Margin="0,1,8,0">
                             <Border.Background>
                                 <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                    <GradientStop Color="#7C8CFF" Offset="0" />
-                                    <GradientStop Color="#5CE1E6" Offset="1" />
+                                    <GradientStop Color="#8B9BFF" Offset="0" />
+                                    <GradientStop Color="#5CE1E6" Offset="0.5" />
+                                    <GradientStop Color="#E879F9" Offset="1" />
                                 </LinearGradientBrush>
                             </Border.Background>
                         </Border>
@@ -299,9 +307,10 @@
                                             DragOver="Tile_DragOver"
                                             Drop="Tile_Drop">
                                         <Border.Background>
-                                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                                <GradientStop Color="#17FFFFFF" Offset="0" />
-                                                <GradientStop Color="#0BFFFFFF" Offset="1" />
+                                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                                <GradientStop Color="#1F8B9BFF" Offset="0" />
+                                                <GradientStop Color="#14FFFFFF" Offset="0.45" />
+                                                <GradientStop Color="#14E879F9" Offset="1" />
                                             </LinearGradientBrush>
                                         </Border.Background>
                                         <Border.RenderTransform>
@@ -356,7 +365,7 @@
                                                 </Border.Background>
                                             </Border>
 
-                                            <!-- Luminous hover highlight & gradient rim -->
+                                            <!-- Luminous hover highlight & aurora gradient rim -->
                                             <Border x:Name="HoverGlowOverlay"
                                                     CornerRadius="12"
                                                     BorderThickness="1.75"
@@ -364,21 +373,23 @@
                                                     IsHitTestVisible="False">
                                                 <Border.Background>
                                                     <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                                        <GradientStop Color="#667C8CFF" Offset="0" />
-                                                        <GradientStop Color="#445CE1E6" Offset="1" />
+                                                        <GradientStop Color="#708B9BFF" Offset="0" />
+                                                        <GradientStop Color="#4D5CE1E6" Offset="0.55" />
+                                                        <GradientStop Color="#42E879F9" Offset="1" />
                                                     </LinearGradientBrush>
                                                 </Border.Background>
                                                 <Border.BorderBrush>
                                                     <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
                                                         <GradientStop Color="#FF9AA8FF" Offset="0" />
-                                                        <GradientStop Color="#FF66ECEF" Offset="1" />
+                                                        <GradientStop Color="#FF5CE1E6" Offset="0.5" />
+                                                        <GradientStop Color="#FFF472B6" Offset="1" />
                                                     </LinearGradientBrush>
                                                 </Border.BorderBrush>
                                             </Border>
 
                                             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Margin="6,10">
                                                 <Grid Width="38" Height="38" HorizontalAlignment="Center">
-                                                    <!-- Soft radial glow behind icon on hover -->
+                                                    <!-- Soft radial aurora glow behind icon on hover -->
                                                     <Ellipse x:Name="AmbientIconAura"
                                                              Width="64"
                                                              Height="64"
@@ -391,20 +402,21 @@
                                                         </Ellipse.RenderTransform>
                                                         <Ellipse.Fill>
                                                             <RadialGradientBrush>
-                                                                <GradientStop Color="#CC7C8CFF" Offset="0" />
-                                                                <GradientStop Color="#665CE1E6" Offset="0.52" />
-                                                                <GradientStop Color="#005CE1E6" Offset="1" />
+                                                                <GradientStop Color="#DD8B9BFF" Offset="0" />
+                                                                <GradientStop Color="#775CE1E6" Offset="0.48" />
+                                                                <GradientStop Color="#44E879F9" Offset="0.78" />
+                                                                <GradientStop Color="#00E879F9" Offset="1" />
                                                             </RadialGradientBrush>
                                                         </Ellipse.Fill>
                                                     </Ellipse>
 
-                                                    <!-- Click / launch pulse ring -->
+                                                    <!-- Click / launch aurora pulse ring -->
                                                     <Ellipse x:Name="LaunchRipple"
                                                              Width="46"
                                                              Height="46"
                                                              Margin="-4"
                                                              Opacity="0"
-                                                             StrokeThickness="2.5"
+                                                             StrokeThickness="2.6"
                                                              IsHitTestVisible="False"
                                                              RenderTransformOrigin="0.5,0.5">
                                                         <Ellipse.RenderTransform>
@@ -412,8 +424,9 @@
                                                         </Ellipse.RenderTransform>
                                                         <Ellipse.Stroke>
                                                             <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                                                <GradientStop Color="#EE8B9BFF" Offset="0" />
-                                                                <GradientStop Color="#EE5CE1E6" Offset="1" />
+                                                                <GradientStop Color="#FF8B9BFF" Offset="0" />
+                                                                <GradientStop Color="#FF5CE1E6" Offset="0.5" />
+                                                                <GradientStop Color="#FFF472B6" Offset="1" />
                                                             </LinearGradientBrush>
                                                         </Ellipse.Stroke>
                                                     </Ellipse>
@@ -816,7 +829,8 @@
                         <Ellipse.Fill>
                             <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
                                 <GradientStop Color="#8B9BFF" Offset="0" />
-                                <GradientStop Color="#5CE1E6" Offset="1" />
+                                <GradientStop Color="#5CE1E6" Offset="0.5" />
+                                <GradientStop Color="#E879F9" Offset="1" />
                             </LinearGradientBrush>
                         </Ellipse.Fill>
                     </Ellipse>

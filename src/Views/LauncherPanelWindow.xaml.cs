@@ -1576,7 +1576,16 @@ namespace OrbitLauncher.Views
                 _isModalOrDragActive = true;
                 Border sourceBorder = _dragSourceBorder;
                 AppEntry dragged = _dragSourceEntry;
-                sourceBorder.Opacity = 0.42;
+                sourceBorder.Opacity = 0.36;
+
+                ScaleTransform srcScale;
+                TranslateTransform srcTrans;
+                EnsureMutableTransformPair(sourceBorder, out srcScale, out srcTrans);
+                if (srcScale != null)
+                {
+                    srcScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.88, TimeSpan.FromMilliseconds(120)));
+                    srcScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.88, TimeSpan.FromMilliseconds(120)));
+                }
 
                 try
                 {
@@ -1586,6 +1595,7 @@ namespace OrbitLauncher.Views
                 finally
                 {
                     sourceBorder.Opacity = 1.0;
+                    AnimateTileHover(sourceBorder, sourceBorder.IsMouseOver);
                     _dragSourceEntry = null;
                     _dragSourceBorder = null;
                     _isModalOrDragActive = false;
@@ -1629,8 +1639,26 @@ namespace OrbitLauncher.Views
                 AppEntry source = e.Data.GetData(DragFormatApp) as AppEntry;
                 if (bd != null && target != null && source != null && target != source)
                 {
-                    bd.BorderBrush = (Brush)FindResource("AccentCyanBrush");
+                    bd.BorderBrush = new LinearGradientBrush(
+                        Color.FromRgb(92, 225, 230),
+                        Color.FromRgb(232, 121, 249),
+                        45);
+                    bd.BorderThickness = new Thickness(1.8);
                     AnimateTileHover(bd, true);
+
+                    ScaleTransform tScale;
+                    TranslateTransform tTrans;
+                    EnsureMutableTransformPair(bd, out tScale, out tTrans);
+                    if (tScale != null)
+                    {
+                        BackEase pop = new BackEase { Amplitude = 0.45, EasingMode = EasingMode.EaseOut };
+                        tScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.12, TimeSpan.FromMilliseconds(160)) { EasingFunction = pop });
+                        tScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.12, TimeSpan.FromMilliseconds(160)) { EasingFunction = pop });
+                    }
+                    if (tTrans != null)
+                    {
+                        tTrans.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(4.0, TimeSpan.FromMilliseconds(140)));
+                    }
                 }
                 e.Effects = DragDropEffects.Move;
                 e.Handled = true;
@@ -1643,6 +1671,14 @@ namespace OrbitLauncher.Views
             if (bd != null)
             {
                 bd.BorderBrush = new SolidColorBrush(Color.FromArgb(26, 255, 255, 255));
+                bd.BorderThickness = new Thickness(1.0);
+                ScaleTransform tScale;
+                TranslateTransform tTrans;
+                EnsureMutableTransformPair(bd, out tScale, out tTrans);
+                if (tTrans != null)
+                {
+                    tTrans.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(140)));
+                }
                 AnimateTileHover(bd, false);
             }
         }
@@ -1662,6 +1698,14 @@ namespace OrbitLauncher.Views
             if (bd != null)
             {
                 bd.BorderBrush = new SolidColorBrush(Color.FromArgb(26, 255, 255, 255));
+                bd.BorderThickness = new Thickness(1.0);
+                ScaleTransform tScale;
+                TranslateTransform tTrans;
+                EnsureMutableTransformPair(bd, out tScale, out tTrans);
+                if (tTrans != null)
+                {
+                    tTrans.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(120)));
+                }
                 AnimateTileHover(bd, false);
             }
 
@@ -1676,11 +1720,95 @@ namespace OrbitLauncher.Views
 
             int oldIndex = _config.Apps.IndexOf(source);
             int newIndex = _config.Apps.IndexOf(target);
-            if (oldIndex >= 0 && newIndex >= 0)
+            if (oldIndex < 0 || newIndex < 0)
             {
-                _config.Apps.RemoveAt(oldIndex);
-                _config.Apps.Insert(newIndex, source);
+                return;
+            }
+
+            int oldVisIdx = _visibleApps.IndexOf(source);
+            int newVisIdx = _visibleApps.IndexOf(target);
+
+            // Snapshot pre-move visual coordinates so every shifted tile glides smoothly into its new slot.
+            Dictionary<AppEntry, Point> oldPositions = new Dictionary<AppEntry, Point>();
+            if (oldVisIdx >= 0 && newVisIdx >= 0)
+            {
+                for (int i = 0; i < _visibleApps.Count; i++)
+                {
+                    DependencyObject c = AppsItemsControl.ItemContainerGenerator.ContainerFromIndex(i);
+                    Border tileBd = FindNamedChild<Border>(c, "TileBorder");
+                    if (tileBd != null)
+                    {
+                        try
+                        {
+                            Point pt = tileBd.TransformToAncestor(AppsItemsControl).Transform(new Point(0, 0));
+                            oldPositions[_visibleApps[i]] = pt;
+                        }
+                        catch
+                        {
+                        }
+                    }
+                }
+            }
+
+            _config.Apps.RemoveAt(oldIndex);
+            _config.Apps.Insert(newIndex, source);
+            for (int i = 0; i < _config.Apps.Count; i++)
+            {
+                _config.Apps[i].Order = i;
+            }
+            _store.Save(_config);
+
+            if (oldVisIdx >= 0 && newVisIdx >= 0)
+            {
+                _visibleApps.Move(oldVisIdx, newVisIdx);
+                AppsItemsControl.UpdateLayout();
+
+                CubicEase glideEase = new CubicEase { EasingMode = EasingMode.EaseOut };
+                TimeSpan glideDur = TimeSpan.FromMilliseconds(280);
+
+                for (int i = 0; i < _visibleApps.Count; i++)
+                {
+                    AppEntry item = _visibleApps[i];
+                    Point oldPt;
+                    if (!oldPositions.TryGetValue(item, out oldPt)) continue;
+
+                    DependencyObject c = AppsItemsControl.ItemContainerGenerator.ContainerFromIndex(i);
+                    Border newTileBd = FindNamedChild<Border>(c, "TileBorder");
+                    if (newTileBd == null) continue;
+
+                    try
+                    {
+                        Point newPt = newTileBd.TransformToAncestor(AppsItemsControl).Transform(new Point(0, 0));
+                        double dx = oldPt.X - newPt.X;
+                        double dy = oldPt.Y - newPt.Y;
+
+                        if (Math.Abs(dx) > 0.5 || Math.Abs(dy) > 0.5)
+                        {
+                            ScaleTransform mScale;
+                            TranslateTransform mTrans;
+                            EnsureMutableTransformPair(newTileBd, out mScale, out mTrans);
+                            if (mTrans != null)
+                            {
+                                mTrans.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(dx, 0.0, glideDur) { EasingFunction = glideEase });
+                                mTrans.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(dy, 0.0, glideDur) { EasingFunction = glideEase });
+                            }
+                        }
+
+                        if (item == source)
+                        {
+                            newTileBd.Opacity = 1.0;
+                            PlayTileLaunchPulse(newTileBd);
+                        }
+                    }
+                    catch
+                    {
+                    }
+                }
+            }
+            else
+            {
                 SaveConfigAndRefresh();
+                PlayTilesEntranceAnimation();
             }
 
             e.Handled = true;

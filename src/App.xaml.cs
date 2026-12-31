@@ -258,8 +258,8 @@ namespace OrbitLauncher
             if (_orbWindow == null) return;
             List<MonitorInfoModel> monitors = WindowPositioningService.GetAllMonitors();
             Point def = WindowPositioningService.GetDefaultOrbCenterPx(FloatingOrbWindow.OrbVisualDipSize, monitors);
-            _orbWindow.SetCenterPositionPx(def.X, def.Y);
             if (!_orbWindow.IsVisible) _orbWindow.Show();
+            _orbWindow.AnimateToCenterPx(def.X, def.Y, 340);
 
             _config.OrbCenterXPx = def.X;
             _config.OrbCenterYPx = def.Y;

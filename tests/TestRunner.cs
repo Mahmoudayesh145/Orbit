@@ -269,15 +269,24 @@ namespace OrbitLauncher.Tests
                 "shell:AppsFolder\\windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel",
                 "shell:AppsFolder\\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App",
                 "shell:AppsFolder\\microsoft.windowscommunicationsapps_8wekyb3d8bbwe!microsoft.windowslive.calendar",
-                "shell:AppsFolder\\Microsoft.WindowsCamera_8wekyb3d8bbwe!App"
+                "shell:AppsFolder\\Microsoft.WindowsCamera_8wekyb3d8bbwe!App",
+                "shell:AppsFolder\\web.whatsapp.com-4DFCD4DE_910631y4v73xw!App",
+                "shell:AppsFolder\\drive.google.com-31D7CBCB_kwvheen7fjm5r!App",
+                "shell:AppsFolder\\Clipchamp.Clipchamp_yxz26nhyzhsrt!App",
+                "shell:AppsFolder\\hostel.cu.edu.eg-6E4306C6_qvec64v15x418!App"
             };
-            string[] names = new string[] { "Settings", "Calculator", "Calendar", "Camera" };
+            string[] names = new string[] { "Settings", "Calculator", "Calendar", "Camera", "WhatsApp Web", "Google Drive", "Microsoft Clipchamp", "ELZAH" };
 
             for (int i = 0; i < appIds.Length; i++)
             {
                 BitmapSource bmp = SystemAppIconService.TryCreateModernIcon(appIds[i], names[i]);
                 Assert(bmp != null && bmp.PixelWidth == 96 && bmp.PixelHeight == 96,
                     "Expected 96x96 modern icon for " + names[i]);
+
+                // Verify outer corner pixel is transparent (no opaque square box background)
+                byte[] corner = new byte[4];
+                bmp.CopyPixels(new Int32Rect(0, 0, 1, 1), corner, 4, 0);
+                Assert(corner[3] == 0, "Expected transparent outer corner for " + names[i] + ", got alpha=" + corner[3]);
             }
 
             for (int i = 0; i < SystemAppIconService.BuiltInPresets.Length; i++)

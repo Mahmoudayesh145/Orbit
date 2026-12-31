@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Threading;
 using OrbitLauncher.Interop;
 using OrbitLauncher.Services;
 
@@ -29,6 +30,7 @@ namespace OrbitLauncher.Views
 
         private Point _mouseDownScreenPt;
         private Point _dragStartCenterPx;
+        private DispatcherTimer _glideTimer;
 
         public event Action OrbClicked;
         public event Action DragStarted;
@@ -82,11 +84,66 @@ namespace OrbitLauncher.Views
 
         public void SetCenterPositionPx(double centerXPx, double centerYPx)
         {
+            StopGlideAnimation();
             List<MonitorInfoModel> monitors = WindowPositioningService.GetAllMonitors();
             Point clamped = WindowPositioningService.ClampOrbCenterPx(centerXPx, centerYPx, OrbVisualDipSize, monitors);
             _centerXPx = clamped.X;
             _centerYPx = clamped.Y;
             ApplyPhysicalCenter(_centerXPx, _centerYPx);
+        }
+
+        public void AnimateToCenterPx(double targetCenterXPx, double targetCenterYPx, int durationMs)
+        {
+            StopGlideAnimation();
+            List<MonitorInfoModel> monitors = WindowPositioningService.GetAllMonitors();
+            Point target = WindowPositioningService.ClampOrbCenterPx(targetCenterXPx, targetCenterYPx, OrbVisualDipSize, monitors);
+            double startX = _centerXPx;
+            double startY = _centerYPx;
+
+            if (Math.Abs(target.X - startX) < 1.0 && Math.Abs(target.Y - startY) < 1.0)
+            {
+                SetCenterPositionPx(target.X, target.Y);
+                PlayOrbPulseWave();
+                return;
+            }
+
+            DateTime startTime = DateTime.UtcNow;
+            double totalMs = Math.Max(120.0, durationMs);
+            _glideTimer = new DispatcherTimer(DispatcherPriority.Render)
+            {
+                Interval = TimeSpan.FromMilliseconds(15)
+            };
+            _glideTimer.Tick += delegate
+            {
+                double elapsed = (DateTime.UtcNow - startTime).TotalMilliseconds;
+                double t = Math.Min(1.0, elapsed / totalMs);
+                // Smooth cubic ease-in-out
+                double eased = t < 0.5
+                    ? 4.0 * t * t * t
+                    : 1.0 - Math.Pow(-2.0 * t + 2.0, 3.0) / 2.0;
+
+                _centerXPx = startX + (target.X - startX) * eased;
+                _centerYPx = startY + (target.Y - startY) * eased;
+                ApplyPhysicalCenter(_centerXPx, _centerYPx);
+
+                if (t >= 1.0)
+                {
+                    StopGlideAnimation();
+                    AnimateOrbScale(_isHovered ? 1.09 : 1.0, 220, true);
+                    PlayOrbPulseWave();
+                }
+            };
+            AnimateOrbScale(1.10, 140, false);
+            _glideTimer.Start();
+        }
+
+        private void StopGlideAnimation()
+        {
+            if (_glideTimer != null)
+            {
+                _glideTimer.Stop();
+                _glideTimer = null;
+            }
         }
 
         public Point GetCenterPositionPx()
@@ -255,8 +312,36 @@ namespace OrbitLauncher.Views
             }
         }
 
+        private void StartDragAura()
+        {
+            CubicEase ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            ActiveGlowRing.BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(150)) { EasingFunction = ease });
+            HoverAuraRing.BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(150)) { EasingFunction = ease });
+            HoverAuraScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.18, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease });
+            HoverAuraScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.18, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease });
+
+            DoubleAnimation spin = new DoubleAnimation(0, 360, TimeSpan.FromMilliseconds(1400))
+            {
+                RepeatBehavior = RepeatBehavior.Forever
+            };
+            ActiveGlowRotate.BeginAnimation(RotateTransform.AngleProperty, spin);
+        }
+
+        private void StopDragAura()
+        {
+            ActiveGlowRotate.BeginAnimation(RotateTransform.AngleProperty, null);
+            ActiveGlowRotate.Angle = 0;
+
+            if (!_isExpanded)
+            {
+                ActiveGlowRing.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(220)));
+            }
+            PlayOrbPulseWave();
+        }
+
         private void OrbShell_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
+            StopGlideAnimation();
             _isPressed = true;
             _isDragging = false;
             _mouseDownScreenPt = WindowPositioningService.GetPhysicalCursorPos();
@@ -282,7 +367,8 @@ namespace OrbitLauncher.Views
                 {
                     _isDragging = true;
                     OrbShell.Cursor = Cursors.SizeAll;
-                    AnimateOrbScale(1.08, 120, false);
+                    AnimateOrbScale(1.12, 130, true);
+                    StartDragAura();
 
                     Action dragHandler = DragStarted;
                     if (dragHandler != null)
@@ -319,11 +405,12 @@ namespace OrbitLauncher.Views
             }
 
             OrbShell.Cursor = Cursors.Hand;
-            AnimateOrbScale(_isHovered ? 1.09 : 1.0, 210, true);
+            AnimateOrbScale(_isHovered ? 1.09 : 1.0, 240, true);
             AnimateHoverVisuals(_isHovered);
 
             if (wasDragging)
             {
+                StopDragAura();
                 Action<double, double> committed = PositionCommitted;
                 if (committed != null)
                 {

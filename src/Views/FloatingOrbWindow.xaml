@@ -13,29 +13,30 @@
         WindowStartupLocation="Manual"
         Topmost="True">
     <Grid Background="{x:Null}">
-        <!-- Click pulse wave ring -->
+        <!-- Click / settle pulse wave ring -->
         <Ellipse x:Name="ClickPulseRing"
                  Width="54"
                  Height="54"
                  Opacity="0"
                  IsHitTestVisible="False"
                  RenderTransformOrigin="0.5,0.5"
-                 StrokeThickness="2">
+                 StrokeThickness="2.2">
             <Ellipse.RenderTransform>
                 <ScaleTransform x:Name="ClickPulseScale" ScaleX="1" ScaleY="1" />
             </Ellipse.RenderTransform>
             <Ellipse.Stroke>
                 <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                    <GradientStop Color="#CC8B9BFF" Offset="0" />
-                    <GradientStop Color="#CC5CE1E6" Offset="1" />
+                    <GradientStop Color="#EE8B9BFF" Offset="0" />
+                    <GradientStop Color="#EE5CE1E6" Offset="0.5" />
+                    <GradientStop Color="#EEE879F9" Offset="1" />
                 </LinearGradientBrush>
             </Ellipse.Stroke>
         </Ellipse>
 
-        <!-- Hover ambient aura -->
+        <!-- Hover & drag ambient aurora -->
         <Ellipse x:Name="HoverAuraRing"
-                 Width="68"
-                 Height="68"
+                 Width="72"
+                 Height="72"
                  Opacity="0"
                  IsHitTestVisible="False"
                  RenderTransformOrigin="0.5,0.5">
@@ -44,24 +45,30 @@
             </Ellipse.RenderTransform>
             <Ellipse.Fill>
                 <RadialGradientBrush>
-                    <GradientStop Color="#557C8CFF" Offset="0.45" />
-                    <GradientStop Color="#225CE1E6" Offset="0.72" />
-                    <GradientStop Color="#005CE1E6" Offset="1" />
+                    <GradientStop Color="#778B9BFF" Offset="0.38" />
+                    <GradientStop Color="#445CE1E6" Offset="0.68" />
+                    <GradientStop Color="#22E879F9" Offset="0.85" />
+                    <GradientStop Color="#00E879F9" Offset="1" />
                 </RadialGradientBrush>
             </Ellipse.Fill>
         </Ellipse>
 
-        <!-- Outer subtle accent ring when expanded -->
+        <!-- Outer accent energy ring when expanded or dragging -->
         <Ellipse x:Name="ActiveGlowRing"
-                 Width="58"
-                 Height="58"
+                 Width="59"
+                 Height="59"
                  Opacity="0"
                  IsHitTestVisible="False"
-                 StrokeThickness="1.6">
+                 RenderTransformOrigin="0.5,0.5"
+                 StrokeThickness="1.8">
+            <Ellipse.RenderTransform>
+                <RotateTransform x:Name="ActiveGlowRotate" Angle="0" />
+            </Ellipse.RenderTransform>
             <Ellipse.Stroke>
                 <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                    <GradientStop Color="#E08B9BFF" Offset="0" />
-                    <GradientStop Color="#E05CE1E6" Offset="1" />
+                    <GradientStop Color="#EE8B9BFF" Offset="0" />
+                    <GradientStop Color="#EE5CE1E6" Offset="0.5" />
+                    <GradientStop Color="#EEE879F9" Offset="1" />
                 </LinearGradientBrush>
             </Ellipse.Stroke>
         </Ellipse>
@@ -95,11 +102,12 @@
                     <GradientStop Color="#F512151E" Offset="1" />
                 </LinearGradientBrush>
             </Border.Background>
-            <Border.BorderThickness>1.25</Border.BorderThickness>
+            <Border.BorderThickness>1.4</Border.BorderThickness>
             <Border.BorderBrush>
                 <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                    <GradientStop x:Name="OrbRimTop" Color="#55FFFFFF" Offset="0" />
-                    <GradientStop x:Name="OrbRimBottom" Color="#1EFFFFFF" Offset="1" />
+                    <GradientStop x:Name="OrbRimTop" Color="#AA8B9BFF" Offset="0" />
+                    <GradientStop Color="#885CE1E6" Offset="0.5" />
+                    <GradientStop x:Name="OrbRimBottom" Color="#88E879F9" Offset="1" />
                 </LinearGradientBrush>
             </Border.BorderBrush>
 

@@ -31,7 +31,11 @@ namespace OrbitLauncher.Services
             new KeyValuePair<string, string>("weather", "Weather"),
             new KeyValuePair<string, string>("store", "Microsoft Store"),
             new KeyValuePair<string, string>("recorder", "Voice Recorder"),
-            new KeyValuePair<string, string>("snip", "Snip & Sketch")
+            new KeyValuePair<string, string>("snip", "Snip & Sketch"),
+            new KeyValuePair<string, string>("whatsapp", "WhatsApp"),
+            new KeyValuePair<string, string>("drive", "Google Drive"),
+            new KeyValuePair<string, string>("clipchamp", "Clipchamp"),
+            new KeyValuePair<string, string>("elzah", "ELZAH")
         };
 
         public static string MatchPresetKey(AppEntry entry)
@@ -56,9 +60,13 @@ namespace OrbitLauncher.Services
             if (ContainsIgnoreCase(s, "WindowsStore")) return "store";
             if (ContainsIgnoreCase(s, "WindowsSoundRecorder")) return "recorder";
             if (ContainsIgnoreCase(s, "ScreenSketch")) return "snip";
+            if (ContainsIgnoreCase(s, "web.whatsapp.com")) return "whatsapp";
+            if (ContainsIgnoreCase(s, "drive.google.com")) return "drive";
+            if (ContainsIgnoreCase(s, "Clipchamp.Clipchamp")) return "clipchamp";
+            if (ContainsIgnoreCase(s, "hostel.cu.edu.eg")) return "elzah";
 
-            // Fallback name match only for known shell:AppsFolder UWP apps
-            if (ShellLinkResolver.IsShellAppPath(s))
+            // Fallback name match for known shell:AppsFolder UWP / Edge PWA apps
+            if (ShellLinkResolver.IsShellAppPath(s) || ShellLinkResolver.IsWebUrl(s))
             {
                 if (string.Equals(n, "Settings", StringComparison.OrdinalIgnoreCase)) return "settings";
                 if (string.Equals(n, "Calculator", StringComparison.OrdinalIgnoreCase)) return "calculator";
@@ -71,6 +79,10 @@ namespace OrbitLauncher.Services
                 if (string.Equals(n, "Microsoft Store", StringComparison.OrdinalIgnoreCase)) return "store";
                 if (string.Equals(n, "Voice Recorder", StringComparison.OrdinalIgnoreCase)) return "recorder";
                 if (string.Equals(n, "Snip & Sketch", StringComparison.OrdinalIgnoreCase)) return "snip";
+                if (ContainsIgnoreCase(n, "WhatsApp")) return "whatsapp";
+                if (ContainsIgnoreCase(n, "Google Drive") || string.Equals(n, "Drive", StringComparison.OrdinalIgnoreCase)) return "drive";
+                if (ContainsIgnoreCase(n, "Clipchamp")) return "clipchamp";
+                if (string.Equals(n, "ELZAH", StringComparison.OrdinalIgnoreCase)) return "elzah";
             }
 
             return null;
@@ -173,6 +185,10 @@ namespace OrbitLauncher.Services
                 else if (key == "store") DrawStore(dc);
                 else if (key == "recorder") DrawRecorder(dc);
                 else if (key == "snip") DrawSnip(dc);
+                else if (key == "whatsapp") DrawWhatsApp(dc);
+                else if (key == "drive") DrawDrive(dc);
+                else if (key == "clipchamp") DrawClipchamp(dc);
+                else if (key == "elzah") DrawElzah(dc);
                 else return null;
             }
 
@@ -432,6 +448,189 @@ namespace OrbitLauncher.Services
             Pen bladePen = new Pen(Brushes.White, 3.2) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
             dc.DrawLine(bladePen, new Point(39, 57), new Point(68, 30));
             dc.DrawLine(bladePen, new Point(52, 61), new Point(46, 30));
+        }
+
+        private static void DrawWhatsApp(DrawingContext dc)
+        {
+            // Pure transparent background: crisp emerald speech bubble with white outer ring + phone silhouette
+            LinearGradientBrush greenFill = new LinearGradientBrush(
+                Color.FromRgb(56, 232, 122),
+                Color.FromRgb(18, 168, 108),
+                135);
+
+            // Speech bubble body + crisp bottom-left tail
+            StreamGeometry bubble = new StreamGeometry();
+            using (StreamGeometryContext g = bubble.Open())
+            {
+                g.BeginFigure(new Point(48, 11), true, true);
+                g.ArcTo(new Point(85, 48), new Size(37, 37), 0, false, SweepDirection.Clockwise, true, false);
+                g.ArcTo(new Point(48, 85), new Size(37, 37), 0, false, SweepDirection.Clockwise, true, false);
+                g.ArcTo(new Point(29, 80), new Size(37, 37), 0, false, SweepDirection.Clockwise, true, false);
+                g.LineTo(new Point(13, 84), true, false);
+                g.LineTo(new Point(18, 68), true, false);
+                g.ArcTo(new Point(11, 48), new Size(37, 37), 0, false, SweepDirection.Clockwise, true, false);
+                g.ArcTo(new Point(48, 11), new Size(37, 37), 0, false, SweepDirection.Clockwise, true, false);
+            }
+            Pen whiteEdge = new Pen(new SolidColorBrush(Color.FromArgb(245, 255, 255, 255)), 4.0)
+            {
+                LineJoin = PenLineJoin.Round
+            };
+            dc.DrawGeometry(greenFill, whiteEdge, bubble);
+
+            // Phone handset icon inside bubble
+            StreamGeometry phone = new StreamGeometry();
+            using (StreamGeometryContext g = phone.Open())
+            {
+                g.BeginFigure(new Point(36, 30), true, true);
+                g.LineTo(new Point(42, 30), true, false);
+                g.LineTo(new Point(45, 39), true, false);
+                g.LineTo(new Point(40, 44), true, false);
+                g.QuadraticBezierTo(new Point(44, 52), new Point(52, 56), true, false);
+                g.LineTo(new Point(57, 51), true, false);
+                g.LineTo(new Point(66, 54), true, false);
+                g.LineTo(new Point(66, 61), true, false);
+                g.QuadraticBezierTo(new Point(56, 68), new Point(40, 56), true, false);
+                g.QuadraticBezierTo(new Point(28, 42), new Point(36, 30), true, false);
+            }
+            dc.DrawGeometry(Brushes.White, null, phone);
+        }
+
+        private static void DrawDrive(DrawingContext dc)
+        {
+            // Pure transparent background: crisp Google Drive tri-ribbon triangle (no blue square)
+            // Left green ribbon
+            StreamGeometry greenBand = new StreamGeometry();
+            using (StreamGeometryContext g = greenBand.Open())
+            {
+                g.BeginFigure(new Point(37, 15), true, true);
+                g.LineTo(new Point(48, 34), true, false);
+                g.LineTo(new Point(24, 76), true, false);
+                g.LineTo(new Point(11, 57), true, false);
+            }
+            dc.DrawGeometry(new SolidColorBrush(Color.FromRgb(15, 157, 88)), null, greenBand);
+
+            // Right vibrant blue ribbon
+            StreamGeometry blueBand = new StreamGeometry();
+            using (StreamGeometryContext g = blueBand.Open())
+            {
+                g.BeginFigure(new Point(37, 15), true, true);
+                g.LineTo(new Point(59, 15), true, false);
+                g.LineTo(new Point(85, 57), true, false);
+                g.LineTo(new Point(62, 57), true, false);
+            }
+            dc.DrawGeometry(new SolidColorBrush(Color.FromRgb(66, 133, 244)), null, blueBand);
+
+            // Bottom amber-gold ribbon
+            StreamGeometry yellowBand = new StreamGeometry();
+            using (StreamGeometryContext g = yellowBand.Open())
+            {
+                g.BeginFigure(new Point(35, 57), true, true);
+                g.LineTo(new Point(85, 57), true, false);
+                g.LineTo(new Point(73, 78), true, false);
+                g.LineTo(new Point(24, 78), true, false);
+            }
+            dc.DrawGeometry(new SolidColorBrush(Color.FromRgb(251, 188, 5)), null, yellowBand);
+
+            // Red / deep-blue accent corner facets for crisp modern Google Drive styling
+            StreamGeometry redFacet = new StreamGeometry();
+            using (StreamGeometryContext g = redFacet.Open())
+            {
+                g.BeginFigure(new Point(62, 57), true, true);
+                g.LineTo(new Point(85, 57), true, false);
+                g.LineTo(new Point(73, 78), true, false);
+            }
+            dc.DrawGeometry(new SolidColorBrush(Color.FromRgb(234, 67, 53)), null, redFacet);
+
+            StreamGeometry darkGreenFacet = new StreamGeometry();
+            using (StreamGeometryContext g = darkGreenFacet.Open())
+            {
+                g.BeginFigure(new Point(24, 78), true, true);
+                g.LineTo(new Point(35, 57), true, false);
+                g.LineTo(new Point(11, 57), true, false);
+            }
+            dc.DrawGeometry(new SolidColorBrush(Color.FromRgb(0, 131, 72)), null, darkGreenFacet);
+
+            StreamGeometry darkBlueFacet = new StreamGeometry();
+            using (StreamGeometryContext g = darkBlueFacet.Open())
+            {
+                g.BeginFigure(new Point(37, 15), true, true);
+                g.LineTo(new Point(59, 15), true, false);
+                g.LineTo(new Point(48, 34), true, false);
+            }
+            dc.DrawGeometry(new SolidColorBrush(Color.FromRgb(25, 103, 210)), null, darkBlueFacet);
+        }
+
+        private static void DrawClipchamp(DrawingContext dc)
+        {
+            // Pure transparent background: sleek tilted/stacked violet-magenta video badge (no white square)
+            LinearGradientBrush purpleGrad = new LinearGradientBrush(
+                Color.FromRgb(168, 85, 247),
+                Color.FromRgb(99, 102, 241),
+                45);
+            LinearGradientBrush pinkTop = new LinearGradientBrush(
+                Color.FromRgb(236, 72, 153),
+                Color.FromRgb(168, 85, 247),
+                0);
+
+            // Top angled clapper bar
+            dc.PushTransform(new RotateTransform(-9, 48, 25));
+            dc.DrawRoundedRectangle(pinkTop, new Pen(new SolidColorBrush(Color.FromArgb(140, 255, 255, 255)), 1.2), new Rect(15, 17, 66, 15), 6, 6);
+            Pen stripePen = new Pen(new SolidColorBrush(Color.FromArgb(220, 255, 255, 255)), 4.0) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+            dc.DrawLine(stripePen, new Point(26, 29), new Point(32, 20));
+            dc.DrawLine(stripePen, new Point(44, 29), new Point(50, 20));
+            dc.DrawLine(stripePen, new Point(62, 29), new Point(68, 20));
+            dc.Pop();
+
+            // Main rounded video body
+            dc.DrawRoundedRectangle(purpleGrad, new Pen(new SolidColorBrush(Color.FromArgb(150, 232, 121, 249)), 1.8), new Rect(14, 32, 68, 49), 14, 14);
+
+            // Crisp play triangle in center
+            StreamGeometry play = new StreamGeometry();
+            using (StreamGeometryContext g = play.Open())
+            {
+                g.BeginFigure(new Point(40, 44), true, true);
+                g.LineTo(new Point(62, 56.5), true, false);
+                g.LineTo(new Point(40, 69), true, false);
+            }
+            dc.DrawGeometry(Brushes.White, null, play);
+        }
+
+        private static void DrawElzah(DrawingContext dc)
+        {
+            // Pure transparent background: crisp emerald, gold & royal navy university hostel shield crest
+            LinearGradientBrush shieldGrad = new LinearGradientBrush(
+                Color.FromRgb(16, 185, 129),
+                Color.FromRgb(15, 118, 110),
+                90);
+            LinearGradientBrush goldRim = new LinearGradientBrush(
+                Color.FromRgb(253, 224, 71),
+                Color.FromRgb(245, 158, 11),
+                45);
+
+            // Outer shield silhouette
+            StreamGeometry shield = new StreamGeometry();
+            using (StreamGeometryContext g = shield.Open())
+            {
+                g.BeginFigure(new Point(48, 10), true, true);
+                g.LineTo(new Point(80, 22), true, false);
+                g.QuadraticBezierTo(new Point(80, 64), new Point(48, 86), true, false);
+                g.QuadraticBezierTo(new Point(16, 64), new Point(16, 22), true, false);
+            }
+            dc.DrawGeometry(shieldGrad, new Pen(goldRim, 3.2) { LineJoin = PenLineJoin.Round }, shield);
+
+            // Navy inner crest medallion
+            dc.DrawEllipse(new SolidColorBrush(Color.FromRgb(15, 23, 42)), new Pen(goldRim, 2.0), new Point(48, 47), 21, 21);
+
+            // Stylized architectural campus arch / book emblem in gold & white
+            Pen archPen = new Pen(goldRim, 3.2) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+            DrawArcCompat(dc, archPen, new Point(36, 46), new Point(60, 46), 12, true);
+            dc.DrawLine(archPen, new Point(36, 46), new Point(36, 56));
+            dc.DrawLine(archPen, new Point(60, 46), new Point(60, 56));
+
+            // Glowing golden dome dot & clean base line
+            dc.DrawEllipse(Brushes.White, null, new Point(48, 46), 4.5, 4.5);
+            Pen basePen = new Pen(Brushes.White, 2.8) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+            dc.DrawLine(basePen, new Point(33, 57), new Point(63, 57));
         }
 
         private static void DrawArcCompat(DrawingContext dc, Pen pen, Point start, Point end, double radius, bool upwardArc)
