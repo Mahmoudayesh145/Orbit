@@ -83,6 +83,14 @@
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </Page>
+    <Page Include="src\Views\CaptureHudWindow.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+    <Page Include="src\Views\ShareStageWindow.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
   </ItemGroup>
   <ItemGroup>
     <Compile Include="src\Properties\AssemblyInfo.cs" />
@@ -99,6 +107,8 @@
     <Compile Include="src\Services\SystemPowerService.cs" />
     <Compile Include="src\Services\RunningAppsService.cs" />
     <Compile Include="src\Services\BluetoothService.cs" />
+    <Compile Include="src\Services\MicrophoneService.cs" />
+    <Compile Include="src\Services\ScreenRecorderService.cs" />
     <Compile Include="src\Services\AppLauncherService.cs" />
     <Compile Include="src\Services\WindowPositioningService.cs" />
     <Compile Include="src\Services\IconAssetService.cs" />
@@ -114,6 +124,12 @@
     </Compile>
     <Compile Include="src\Views\ConfirmActionDialog.xaml.cs">
       <DependentUpon>ConfirmActionDialog.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="src\Views\CaptureHudWindow.xaml.cs">
+      <DependentUpon>CaptureHudWindow.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="src\Views\ShareStageWindow.xaml.cs">
+      <DependentUpon>ShareStageWindow.xaml</DependentUpon>
     </Compile>
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />

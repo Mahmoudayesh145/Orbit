@@ -7,7 +7,10 @@ using System.Runtime.InteropServices.ComTypes;
 using System.Text;
 using System.Threading;
 using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using OrbitLauncher.Interop;
 using OrbitLauncher.Models;
 using OrbitLauncher.Services;
@@ -37,6 +40,8 @@ namespace OrbitLauncher.Tests
             Run("SystemPower_RestartAndShutdownCommandSpecs", TestSystemPowerCommandSpecs);
             Run("RunningApps_EnumerateAndGracefulClose", TestRunningAppsEnumerateAndClose);
             Run("Bluetooth_InternalTargetAndServiceSnapshot", TestBluetoothTargetAndSnapshot);
+            Run("Recorder_PresetsAndAudioServices", TestRecorderAndGameBarEntries);
+            Run("Recorder_LockedAppMp4AndMicMute", TestLockedWindowRecordingAndMicIsolation);
 
             Console.WriteLine(string.Format("Results: {0} passed, {1} failed", _passed, _failed));
             return _failed == 0 ? 0 : 1;
@@ -528,6 +533,198 @@ namespace OrbitLauncher.Tests
             BluetoothStatusSnapshot snap = BluetoothService.GetStatusSnapshot();
             Assert(snap != null && snap.Devices != null, "Expected non-null BluetoothStatusSnapshot.");
             Assert(snap.HasRadio, "Expected Bluetooth adapter detected on host system.");
+        }
+
+        private static void TestRecorderAndGameBarEntries()
+        {
+            Assert(AppLauncherService.IsInternalToolUri(AppLauncherService.InternalRecorderUri),
+                "Expected orbit://recorder to register as internal URI.");
+            Assert(AppLauncherService.IsInternalToolUri(AppLauncherService.InternalGameBarUri),
+                "Expected orbit://gamebar to register as internal URI.");
+
+            BitmapSource recIcon = SystemAppIconService.GetPresetIcon("screenrecord");
+            Assert(recIcon != null && recIcon.PixelWidth == 96, "Expected 96x96 Screen Recorder preset icon.");
+
+            BitmapSource gbIcon = SystemAppIconService.GetPresetIcon("gamebar");
+            Assert(gbIcon != null && gbIcon.PixelWidth == 96, "Expected 96x96 Game Bar preset icon.");
+
+            Assert(string.Equals(SystemAppIconService.MatchPresetKey(AppLauncherService.InternalRecorderUri, "Screen Recorder"), "screenrecord", StringComparison.Ordinal),
+                "Unexpected preset key for orbit://recorder.");
+            Assert(string.Equals(SystemAppIconService.MatchPresetKey(AppLauncherService.InternalGameBarUri, "Game Bar (Win+G)"), "gamebar", StringComparison.Ordinal),
+                "Unexpected preset key for orbit://gamebar.");
+
+            AppEntry recEntry = new AppEntry
+            {
+                Name = "Screen Recorder",
+                SourcePath = AppLauncherService.InternalRecorderUri,
+                TargetPath = AppLauncherService.InternalRecorderUri
+            };
+            AppEntry gbEntry = new AppEntry
+            {
+                Name = "Game Bar (Win+G)",
+                SourcePath = AppLauncherService.InternalGameBarUri,
+                TargetPath = AppLauncherService.InternalGameBarUri
+            };
+            Assert(AppLauncherService.ValidateAvailability(recEntry) && !recEntry.IsMissing,
+                "Expected orbit://recorder entry to validate cleanly.");
+            Assert(AppLauncherService.ValidateAvailability(gbEntry) && !gbEntry.IsMissing,
+                "Expected orbit://gamebar entry to validate cleanly.");
+
+            List<AudioInputDeviceInfo> mics = MicrophoneService.EnumerateMicrophones();
+            Assert(mics != null, "Expected non-null microphone list.");
+            bool sysMuted = MicrophoneService.IsSystemMicMuted();
+            float peak = MicrophoneService.ReadSystemMicPeakLevel();
+            Assert(peak >= 0f && peak <= 1.5f && (sysMuted || !sysMuted), "Expected valid mic telemetry range.");
+
+            List<MonitorCaptureOption> monitors = ScreenRecorderService.EnumerateMonitors();
+            Assert(monitors != null && monitors.Count >= 1, "Expected at least one monitor option.");
+        }
+
+        private static void TestLockedWindowRecordingAndMicIsolation()
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "OrbitRecorderTest_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            string outMp4 = Path.Combine(tempDir, "locked_test.mp4");
+            string snapPng = string.Empty;
+
+            Window lockedWin = null;
+            Window distractorWin = null;
+            ScreenCaptureSession session = null;
+
+            try
+            {
+                // Target window filled solid Baby Blue (#89CFF0 = RGB 137, 207, 240)
+                lockedWin = new Window
+                {
+                    Title = "OrbitLockedTarget_" + Guid.NewGuid().ToString("N").Substring(0, 6),
+                    Width = 420,
+                    Height = 300,
+                    Left = 120,
+                    Top = 120,
+                    WindowStyle = WindowStyle.None,
+                    ShowInTaskbar = false,
+                    Background = new SolidColorBrush(Color.FromRgb(137, 207, 240))
+                };
+                lockedWin.Show();
+
+                // Second window directly covering lockedWin filled Crimson Red (#DC2626 = RGB 220, 38, 38)
+                distractorWin = new Window
+                {
+                    Title = "OrbitCoverDistractor",
+                    Width = 520,
+                    Height = 380,
+                    Left = 80,
+                    Top = 80,
+                    WindowStyle = WindowStyle.None,
+                    Topmost = true,
+                    ShowInTaskbar = false,
+                    Background = new SolidColorBrush(Color.FromRgb(220, 38, 38))
+                };
+                distractorWin.Show();
+                distractorWin.Activate();
+
+                PumpDispatcher(120);
+
+                IntPtr lockedHwnd = new WindowInteropHelper(lockedWin).Handle;
+                Assert(lockedHwnd != IntPtr.Zero, "Expected valid HWND for locked target window.");
+
+                CaptureOptions opts = new CaptureOptions
+                {
+                    TargetKind = CaptureTargetKind.SingleWindow,
+                    LockedWindowHandle = lockedHwnd,
+                    LockedWindowTitle = lockedWin.Title,
+                    Quality = RecordingQualityPreset.Compact,
+                    CaptureMic = true,
+                    StartMicMuted = false,
+                    CaptureSystemAudio = false,
+                    WaveInDeviceIndex = -1,
+                    OutputFilePath = outMp4
+                };
+
+                snapPng = ScreenRecorderService.CaptureSingleSnapshotPng(opts);
+                Assert(!string.IsNullOrEmpty(snapPng) && File.Exists(snapPng) && new FileInfo(snapPng).Length > 500,
+                    "Expected CaptureSingleSnapshotPng to save locked app PNG.");
+
+                session = new ScreenCaptureSession(opts, true);
+                string startErr;
+                bool started = session.Start(out startErr);
+                Assert(started, "Expected ScreenCaptureSession.Start to succeed: " + startErr);
+
+                PumpDispatcher(450);
+                // Toggle mic mute live mid-recording (must not stop or fail capture)
+                session.IsMicMuted = true;
+                Assert(session.IsMicMuted, "Expected live mic mute toggle state = true.");
+                PumpDispatcher(450);
+
+                CaptureStopResult stopRes = session.Stop();
+                session = null;
+
+                Assert(stopRes != null && stopRes.Success, "Expected Stop() success: " + (stopRes != null ? stopRes.ErrorMessage : ""));
+                Assert(File.Exists(outMp4) && stopRes.FileSizeBytes > 5000, "Expected non-empty MP4 output file.");
+
+                // Decode MP4 in WPF MediaPlayer to confirm valid H.264 video + AAC audio + locked window color!
+                MediaPlayer mp = new MediaPlayer();
+                mp.ScrubbingEnabled = true;
+                bool opened = false;
+                string failed = null;
+                mp.MediaOpened += delegate { opened = true; };
+                mp.MediaFailed += delegate(object s, ExceptionEventArgs e) { failed = e.ErrorException != null ? e.ErrorException.Message : "failed"; };
+                mp.Open(new Uri(outMp4, UriKind.Absolute));
+
+                DateTime waitStart = DateTime.UtcNow;
+                while (!opened && failed == null && (DateTime.UtcNow - waitStart).TotalSeconds < 4)
+                {
+                    PumpDispatcher(40);
+                }
+
+                Assert(opened && failed == null, "Expected valid playable MP4 in WPF MediaPlayer: " + failed);
+                Assert(mp.HasVideo && mp.NaturalVideoWidth > 0 && mp.NaturalVideoHeight > 0, "Expected video stream inside MP4.");
+                Assert(mp.HasAudio, "Expected AAC audio stream inside MP4.");
+
+                mp.Position = TimeSpan.FromMilliseconds(220);
+                mp.Play();
+                PumpDispatcher(220);
+                mp.Pause();
+
+                int vw = mp.NaturalVideoWidth;
+                int vh = mp.NaturalVideoHeight;
+                DrawingVisual dv = new DrawingVisual();
+                using (DrawingContext dc = dv.RenderOpen())
+                {
+                    dc.DrawVideo(mp, new Rect(0, 0, vw, vh));
+                }
+                RenderTargetBitmap rtb = new RenderTargetBitmap(vw, vh, 96, 96, PixelFormats.Pbgra32);
+                rtb.Render(dv);
+
+                byte[] px = new byte[4];
+                rtb.CopyPixels(new Int32Rect(vw / 2, vh / 2, 1, 1), px, 4, 0);
+                mp.Close();
+
+                byte blue = px[0];
+                byte green = px[1];
+                byte red = px[2];
+                // Must be Baby Blue (lockedWin) rather than Crimson Red (focused distractorWin covering it!)
+                Assert(blue > red + 40 && green > 130,
+                    string.Format("Expected recorded center pixel to stay locked on BabyBlue window even under Crimson window, got R={0},G={1},B={2}", red, green, blue));
+            }
+            finally
+            {
+                if (session != null) { try { session.Dispose(); } catch { } }
+                if (distractorWin != null) { try { distractorWin.Close(); } catch { } }
+                if (lockedWin != null) { try { lockedWin.Close(); } catch { } }
+                if (!string.IsNullOrEmpty(snapPng) && File.Exists(snapPng)) { try { File.Delete(snapPng); } catch { } }
+                try { Directory.Delete(tempDir, true); } catch { }
+            }
+        }
+
+        private static void PumpDispatcher(int totalMs)
+        {
+            DateTime end = DateTime.UtcNow.AddMilliseconds(totalMs);
+            while (DateTime.UtcNow < end)
+            {
+                Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.Background, new Action(delegate { }));
+                Thread.Sleep(25);
+            }
         }
 
         #region Test Helper COM ShellLink Writer

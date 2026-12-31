@@ -43,6 +43,7 @@ namespace OrbitLauncher.Views
         private bool _isAddModeOpen;
         private bool _isRunningAppsOpen;
         private bool _isBluetoothOpen;
+        private bool _isRecorderOpen;
         private bool _isModalOrDragActive;
         private bool _isTileContextMenuOpen;
 
@@ -57,6 +58,23 @@ namespace OrbitLauncher.Views
         private readonly ObservableCollection<BluetoothDeviceItem> _bluetoothDevices = new ObservableCollection<BluetoothDeviceItem>();
         private bool _isLoadingBluetooth;
         private bool _isBluetoothRadioBusy;
+
+        private readonly ObservableCollection<RecorderTargetPickItem> _recorderWindows = new ObservableCollection<RecorderTargetPickItem>();
+        private readonly ObservableCollection<MonitorTargetPickItem> _recorderMonitors = new ObservableCollection<MonitorTargetPickItem>();
+        private bool _isLoadingRecorderTargets;
+        private bool _recorderUseSingleWindow = true;
+        private IntPtr _selectedLockedHwnd = IntPtr.Zero;
+        private string _selectedLockedTitle = string.Empty;
+        private int _selectedMonitorIndex = 0;
+        private RecordingQualityPreset _recordingQuality = RecordingQualityPreset.Standard;
+        private bool _recorderMicMuted = false;
+        private bool _recorderIncludeSystemAudio = true;
+        private List<AudioInputDeviceInfo> _microphones = new List<AudioInputDeviceInfo>();
+        private int _selectedMicIdx = 0;
+        private System.Windows.Threading.DispatcherTimer _recorderMeterTimer;
+        private ScreenCaptureSession _activeCaptureSession;
+        private CaptureHudWindow _activeCaptureHud;
+        private ShareStageWindow _activeShareStage;
 
         private Point _tileMouseDownPoint;
         private AppEntry _dragSourceEntry;
@@ -106,8 +124,10 @@ namespace OrbitLauncher.Views
             InstalledAppsList.ItemsSource = _filteredInstalledApps;
             RunningAppsList.ItemsSource = _visibleRunningApps;
             BluetoothDevicesList.ItemsSource = _bluetoothDevices;
+            RecorderWindowList.ItemsSource = _recorderWindows;
+            RecorderMonitorList.ItemsSource = _recorderMonitors;
             SourceInitialized += OnSourceInitialized;
-            Closed += delegate { UninstallOutsideClickHook(); };
+            Closed += delegate { UninstallOutsideClickHook(); ShutdownActiveCaptureSession(); };
 
             if (!deferInitialRefresh)
             {
@@ -137,6 +157,7 @@ namespace OrbitLauncher.Views
             _isAddModeOpen = false;
             _isRunningAppsOpen = false;
             _isBluetoothOpen = false;
+            _isRecorderOpen = false;
             UpdateSettingsModeUi();
 
             RefreshAllEntriesState();
@@ -248,6 +269,7 @@ namespace OrbitLauncher.Views
             if (!_isExpanded && !IsVisible) return;
 
             _isExpanded = false;
+            StopRecorderMeterTimer();
             NotifyExpandedChanged(false);
 
             if (immediate || !IsVisible)
@@ -298,6 +320,7 @@ namespace OrbitLauncher.Views
             _isSettingsOpen = false;
             _isRunningAppsOpen = false;
             _isBluetoothOpen = false;
+            _isRecorderOpen = false;
             _isAddModeOpen = true;
             UpdateSettingsModeUi();
             RepositionNearLastOrbIfExpanded();
@@ -315,10 +338,25 @@ namespace OrbitLauncher.Views
             _isSettingsOpen = false;
             _isAddModeOpen = false;
             _isRunningAppsOpen = false;
+            _isRecorderOpen = false;
             _isBluetoothOpen = true;
             UpdateSettingsModeUi();
             RepositionNearLastOrbIfExpanded();
             RefreshBluetoothSnapshotAsync();
+        }
+
+        private void EnterRecorderMode()
+        {
+            _isSettingsOpen = false;
+            _isAddModeOpen = false;
+            _isRunningAppsOpen = false;
+            _isBluetoothOpen = false;
+            _isRecorderOpen = true;
+            UpdateSettingsModeUi();
+            RepositionNearLastOrbIfExpanded();
+            RefreshRecorderStateUi();
+            RefreshRecorderTargetsAsync();
+            StartRecorderMeterTimer();
         }
 
         public void ToggleRunningAppsView(PixelRect orbVisualRectPx)
@@ -339,6 +377,7 @@ namespace OrbitLauncher.Views
                 _isAddModeOpen = false;
                 _isSettingsOpen = false;
                 _isBluetoothOpen = false;
+                _isRecorderOpen = false;
                 _isRunningAppsOpen = true;
                 RunningSearchBox.Text = string.Empty;
                 UpdateSettingsModeUi();
@@ -395,13 +434,27 @@ namespace OrbitLauncher.Views
             Thread staThread = new Thread(delegate()
             {
                 List<InstalledShellApp> raw = ShellLinkResolver.EnumerateInstalledApps();
-                List<InstalledAppPickItem> items = new List<InstalledAppPickItem>(raw.Count + 1);
+                List<InstalledAppPickItem> items = new List<InstalledAppPickItem>(raw.Count + 3);
                 items.Add(new InstalledAppPickItem
                 {
                     Name = "Bluetooth",
                     AppId = AppLauncherService.InternalBluetoothUri,
                     ShellPath = AppLauncherService.InternalBluetoothUri,
                     Icon = SystemAppIconService.GetPresetIcon("bluetooth") ?? IconAssetService.GetFallbackAppIcon()
+                });
+                items.Add(new InstalledAppPickItem
+                {
+                    Name = "Screen Recorder",
+                    AppId = AppLauncherService.InternalRecorderUri,
+                    ShellPath = AppLauncherService.InternalRecorderUri,
+                    Icon = SystemAppIconService.GetPresetIcon("screenrecord") ?? IconAssetService.GetFallbackAppIcon()
+                });
+                items.Add(new InstalledAppPickItem
+                {
+                    Name = "Game Bar (Win+G)",
+                    AppId = AppLauncherService.InternalGameBarUri,
+                    ShellPath = AppLauncherService.InternalGameBarUri,
+                    Icon = SystemAppIconService.GetPresetIcon("gamebar") ?? IconAssetService.GetFallbackAppIcon()
                 });
                 for (int i = 0; i < raw.Count; i++)
                 {
@@ -671,6 +724,60 @@ namespace OrbitLauncher.Views
                 upgradedAny = true;
             }
 
+            if (!_config.HasSeededCaptureTools)
+            {
+                bool hasRecorder = _config.Apps.Any(delegate(AppEntry a)
+                {
+                    return AppLauncherService.IsUriMatch(a.SourcePath, AppLauncherService.InternalRecorderUri) ||
+                           AppLauncherService.IsUriMatch(a.TargetPath, AppLauncherService.InternalRecorderUri);
+                });
+                if (!hasRecorder)
+                {
+                    BitmapSource recIcon = SystemAppIconService.GetPresetIcon("screenrecord");
+                    AppEntry recEntry = new AppEntry
+                    {
+                        Name = "Screen Recorder",
+                        SourcePath = AppLauncherService.InternalRecorderUri,
+                        TargetPath = AppLauncherService.InternalRecorderUri,
+                        Arguments = string.Empty,
+                        WorkingDirectory = string.Empty,
+                        Category = string.Empty,
+                        Order = _config.Apps.Count,
+                        IconImage = recIcon,
+                        IconSource = "modern-system"
+                    };
+                    if (recIcon != null) recEntry.IconFileName = _store.SaveIcon(recEntry.Id, recIcon);
+                    _config.Apps.Add(recEntry);
+                }
+
+                bool hasGameBar = _config.Apps.Any(delegate(AppEntry a)
+                {
+                    return AppLauncherService.IsUriMatch(a.SourcePath, AppLauncherService.InternalGameBarUri) ||
+                           AppLauncherService.IsUriMatch(a.TargetPath, AppLauncherService.InternalGameBarUri);
+                });
+                if (!hasGameBar)
+                {
+                    BitmapSource gbIcon = SystemAppIconService.GetPresetIcon("gamebar");
+                    AppEntry gbEntry = new AppEntry
+                    {
+                        Name = "Game Bar (Win+G)",
+                        SourcePath = AppLauncherService.InternalGameBarUri,
+                        TargetPath = AppLauncherService.InternalGameBarUri,
+                        Arguments = string.Empty,
+                        WorkingDirectory = string.Empty,
+                        Category = string.Empty,
+                        Order = _config.Apps.Count,
+                        IconImage = gbIcon,
+                        IconSource = "modern-system"
+                    };
+                    if (gbIcon != null) gbEntry.IconFileName = _store.SaveIcon(gbEntry.Id, gbIcon);
+                    _config.Apps.Add(gbEntry);
+                }
+
+                _config.HasSeededCaptureTools = true;
+                upgradedAny = true;
+            }
+
             for (int i = 0; i < _config.Apps.Count; i++)
             {
                 AppEntry entry = _config.Apps[i];
@@ -884,9 +991,29 @@ namespace OrbitLauncher.Views
 
         private void UpdateSettingsModeUi()
         {
-            if (_isBluetoothOpen)
+            if (!_isRecorderOpen)
+            {
+                StopRecorderMeterTimer();
+            }
+
+            if (_isRecorderOpen)
+            {
+                HeaderTitle.Text = "Screen Recorder";
+                RecorderPanel.Visibility = Visibility.Visible;
+                BluetoothPanel.Visibility = Visibility.Collapsed;
+                RunningAppsPanel.Visibility = Visibility.Collapsed;
+                AddAppPanel.Visibility = Visibility.Collapsed;
+                SettingsPanel.Visibility = Visibility.Collapsed;
+                AppsScrollViewer.Visibility = Visibility.Collapsed;
+                EmptyStateBox.Visibility = Visibility.Collapsed;
+                CategoryBar.Visibility = Visibility.Collapsed;
+                AnimateSubViewEntrance(RecorderPanel, RecorderPanelTranslate);
+                AnimateFooterHint(false, "Locked onto 1 app • Mic Mute works live anytime");
+            }
+            else if (_isBluetoothOpen)
             {
                 HeaderTitle.Text = "Bluetooth";
+                RecorderPanel.Visibility = Visibility.Collapsed;
                 BluetoothPanel.Visibility = Visibility.Visible;
                 RunningAppsPanel.Visibility = Visibility.Collapsed;
                 AddAppPanel.Visibility = Visibility.Collapsed;
@@ -900,6 +1027,7 @@ namespace OrbitLauncher.Views
             else if (_isRunningAppsOpen)
             {
                 HeaderTitle.Text = "Running Apps";
+                RecorderPanel.Visibility = Visibility.Collapsed;
                 BluetoothPanel.Visibility = Visibility.Collapsed;
                 RunningAppsPanel.Visibility = Visibility.Visible;
                 AddAppPanel.Visibility = Visibility.Collapsed;
@@ -913,6 +1041,7 @@ namespace OrbitLauncher.Views
             else if (_isAddModeOpen)
             {
                 HeaderTitle.Text = "Add Applications";
+                RecorderPanel.Visibility = Visibility.Collapsed;
                 BluetoothPanel.Visibility = Visibility.Collapsed;
                 RunningAppsPanel.Visibility = Visibility.Collapsed;
                 AddAppPanel.Visibility = Visibility.Visible;
@@ -926,6 +1055,7 @@ namespace OrbitLauncher.Views
             else if (_isSettingsOpen)
             {
                 HeaderTitle.Text = "Settings";
+                RecorderPanel.Visibility = Visibility.Collapsed;
                 BluetoothPanel.Visibility = Visibility.Collapsed;
                 RunningAppsPanel.Visibility = Visibility.Collapsed;
                 AddAppPanel.Visibility = Visibility.Collapsed;
@@ -943,6 +1073,7 @@ namespace OrbitLauncher.Views
             else
             {
                 HeaderTitle.Text = "Applications";
+                RecorderPanel.Visibility = Visibility.Collapsed;
                 BluetoothPanel.Visibility = Visibility.Collapsed;
                 RunningAppsPanel.Visibility = Visibility.Collapsed;
                 AddAppPanel.Visibility = Visibility.Collapsed;
@@ -1147,6 +1278,29 @@ namespace OrbitLauncher.Views
                 {
                     PlayTileLaunchPulse(tileBorder);
                 }
+
+                if (AppLauncherService.IsUriMatch(entry.SourcePath, AppLauncherService.InternalRecorderUri) ||
+                    AppLauncherService.IsUriMatch(entry.TargetPath, AppLauncherService.InternalRecorderUri))
+                {
+                    EnterRecorderMode();
+                    return;
+                }
+
+                if (AppLauncherService.IsUriMatch(entry.SourcePath, AppLauncherService.InternalGameBarUri) ||
+                    AppLauncherService.IsUriMatch(entry.TargetPath, AppLauncherService.InternalGameBarUri))
+                {
+                    if (_config.CollapseOnLaunch)
+                    {
+                        Collapse(true);
+                    }
+                    LaunchOutcome gbOutcome = AppLauncherService.Launch(entry, false);
+                    if (!gbOutcome.Success && !gbOutcome.Cancelled)
+                    {
+                        ShowMissingAlert(null, gbOutcome.Message);
+                    }
+                    return;
+                }
+
                 EnterBluetoothMode();
                 return;
             }
@@ -1249,7 +1403,13 @@ namespace OrbitLauncher.Views
             if (e.Key == Key.Escape)
             {
                 e.Handled = true;
-                if (_isBluetoothOpen)
+                if (_isRecorderOpen)
+                {
+                    _isRecorderOpen = false;
+                    UpdateSettingsModeUi();
+                    RepositionNearLastOrbIfExpanded();
+                }
+                else if (_isBluetoothOpen)
                 {
                     _isBluetoothOpen = false;
                     UpdateSettingsModeUi();
@@ -1376,6 +1536,7 @@ namespace OrbitLauncher.Views
             _isAddModeOpen = false;
             _isRunningAppsOpen = false;
             _isBluetoothOpen = false;
+            _isRecorderOpen = false;
             _isSettingsOpen = !_isSettingsOpen;
             UpdateSettingsModeUi();
             RepositionNearLastOrbIfExpanded();
@@ -2851,6 +3012,578 @@ namespace OrbitLauncher.Views
         }
 
         #endregion
+
+        #region Screen Recorder & Locked App Share Handlers
+
+        private void RefreshRecorderTargetsAsync()
+        {
+            if (_isLoadingRecorderTargets) return;
+            _isLoadingRecorderTargets = true;
+
+            List<AppEntry> snapshot = new List<AppEntry>(_config.Apps);
+            Thread worker = new Thread(delegate()
+            {
+                List<RunningAppInfo> windows = RunningAppsService.EnumerateRunningApps(snapshot);
+                List<MonitorCaptureOption> monitors = ScreenRecorderService.EnumerateMonitors();
+                List<AudioInputDeviceInfo> mics = MicrophoneService.EnumerateMicrophones();
+                bool sysMuted = MicrophoneService.IsSystemMicMuted();
+
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    _isLoadingRecorderTargets = false;
+                    _microphones = mics ?? new List<AudioInputDeviceInfo>();
+                    if (_selectedMicIdx >= _microphones.Count) _selectedMicIdx = 0;
+
+                    _recorderWindows.Clear();
+                    if (windows != null)
+                    {
+                        bool matchedPrev = false;
+                        for (int i = 0; i < windows.Count; i++)
+                        {
+                            RunningAppInfo w = windows[i];
+                            bool sel = _selectedLockedHwnd != IntPtr.Zero && w.WindowHandle == _selectedLockedHwnd;
+                            if (sel) matchedPrev = true;
+                            _recorderWindows.Add(new RecorderTargetPickItem
+                            {
+                                WindowHandle = w.WindowHandle,
+                                DisplayName = w.DisplayName,
+                                SubLabel = w.SubLabel,
+                                Icon = w.Icon,
+                                IsSelectedTarget = sel
+                            });
+                        }
+
+                        if (!matchedPrev && _recorderWindows.Count > 0)
+                        {
+                            _recorderWindows[0].IsSelectedTarget = true;
+                            _selectedLockedHwnd = _recorderWindows[0].WindowHandle;
+                            _selectedLockedTitle = _recorderWindows[0].DisplayName;
+                        }
+                    }
+
+                    _recorderMonitors.Clear();
+                    if (monitors != null)
+                    {
+                        if (_selectedMonitorIndex >= monitors.Count) _selectedMonitorIndex = 0;
+                        for (int i = 0; i < monitors.Count; i++)
+                        {
+                            _recorderMonitors.Add(new MonitorTargetPickItem
+                            {
+                                Option = monitors[i],
+                                DisplayLabel = monitors[i].DisplayLabel,
+                                IsSelected = (i == _selectedMonitorIndex)
+                            });
+                        }
+                    }
+
+                    if (_activeCaptureSession == null && sysMuted)
+                    {
+                        // Reflect real system mute when opening drawer if hardware mic is muted.
+                        RecorderWinMicStatusText.Text = "Win Mic: Muted (Click Unmute)";
+                        RecorderWinMicStatusText.Foreground = new SolidColorBrush(Color.FromRgb(252, 165, 165));
+                    }
+                    else
+                    {
+                        RecorderWinMicStatusText.Text = sysMuted ? "Win Mic: Muted" : "Win Mic: Active";
+                        RecorderWinMicStatusText.Foreground = sysMuted
+                            ? new SolidColorBrush(Color.FromRgb(252, 165, 165))
+                            : (Brush)FindResource("TextSecondaryBrush");
+                    }
+
+                    RefreshRecorderStateUi();
+                    RepositionNearLastOrbIfExpanded();
+                }));
+            });
+            worker.IsBackground = true;
+            worker.SetApartmentState(ApartmentState.STA);
+            worker.Start();
+        }
+
+        private void RefreshRecorderStateUi()
+        {
+            RecorderModeWindowBtn.IsChecked = _recorderUseSingleWindow;
+            RecorderModeScreenBtn.IsChecked = !_recorderUseSingleWindow;
+            RecorderWindowScroll.Visibility = _recorderUseSingleWindow ? Visibility.Visible : Visibility.Collapsed;
+            RecorderMonitorScroll.Visibility = _recorderUseSingleWindow ? Visibility.Collapsed : Visibility.Visible;
+            RecorderTargetHintText.Text = _recorderUseSingleWindow
+                ? "Pick 1 app to lock — switching windows won't switch share:"
+                : "Select monitor display for full screen capture:";
+
+            if (_recordingQuality == RecordingQualityPreset.High) RecorderQualityText.Text = "1440p High";
+            else if (_recordingQuality == RecordingQualityPreset.Compact) RecorderQualityText.Text = "720p 24fps";
+            else RecorderQualityText.Text = "1080p 30fps";
+
+            if (_microphones.Count > 0 && _selectedMicIdx >= 0 && _selectedMicIdx < _microphones.Count)
+            {
+                RecorderMicNameText.Text = _microphones[_selectedMicIdx].Name;
+            }
+            else
+            {
+                string defName = MicrophoneService.GetDefaultCaptureDeviceName();
+                RecorderMicNameText.Text = string.IsNullOrWhiteSpace(defName) ? "Default Microphone" : defName;
+            }
+
+            bool isMuted = _activeCaptureSession != null ? _activeCaptureSession.IsMicMuted : _recorderMicMuted;
+            RecorderMicEmoji.Text = isMuted ? "🔇" : "🎙";
+            RecorderMicMuteText.Text = isMuted ? "Mic Muted" : "Mic On";
+            RecorderMicMuteBtn.Background = isMuted
+                ? new SolidColorBrush(Color.FromArgb(36, 242, 116, 116))
+                : new SolidColorBrush(Color.FromArgb(38, 137, 207, 240));
+            RecorderMicMuteBtn.BorderBrush = isMuted
+                ? new SolidColorBrush(Color.FromArgb(95, 242, 116, 116))
+                : new SolidColorBrush(Color.FromArgb(100, 137, 207, 240));
+            RecorderMicMuteText.Foreground = isMuted
+                ? new SolidColorBrush(Color.FromRgb(252, 165, 165))
+                : new SolidColorBrush(Color.FromRgb(214, 240, 253));
+            if (isMuted) RecorderMicMeterBar.Width = 0;
+
+            RecorderSystemAudioCheck.IsChecked = _recorderIncludeSystemAudio;
+
+            bool recording = _activeCaptureSession != null && _activeCaptureSession.IsRunning && _activeCaptureSession.IsRecordingToFile;
+            StartStopRecordText.Text = recording ? "■ Stop & Save" : "● Record Video";
+            StartStopRecordBtn.Background = recording
+                ? new SolidColorBrush(Color.FromRgb(234, 72, 92))
+                : new SolidColorBrush(Color.FromRgb(212, 62, 82));
+            StartStopRecordBtn.BorderBrush = new SolidColorBrush(Color.FromArgb(130, 255, 160, 174));
+
+            bool sysMuted = MicrophoneService.IsSystemMicMuted();
+            RecorderWinMicStatusText.Text = sysMuted ? "Win Mic: Muted (Click Unmute)" : "Win Mic: Active";
+            RecorderWinMicStatusText.Foreground = sysMuted
+                ? new SolidColorBrush(Color.FromRgb(252, 165, 165))
+                : (Brush)FindResource("TextSecondaryBrush");
+        }
+
+        private void StartRecorderMeterTimer()
+        {
+            if (_recorderMeterTimer == null)
+            {
+                _recorderMeterTimer = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Background);
+                _recorderMeterTimer.Interval = TimeSpan.FromMilliseconds(85);
+                _recorderMeterTimer.Tick += RecorderMeterTimer_Tick;
+            }
+            _recorderMeterTimer.Start();
+        }
+
+        private void StopRecorderMeterTimer()
+        {
+            if (_recorderMeterTimer != null)
+            {
+                _recorderMeterTimer.Stop();
+            }
+        }
+
+        private void RecorderMeterTimer_Tick(object sender, EventArgs e)
+        {
+            if (!_isRecorderOpen)
+            {
+                StopRecorderMeterTimer();
+                return;
+            }
+
+            bool isMuted = _activeCaptureSession != null ? _activeCaptureSession.IsMicMuted : _recorderMicMuted;
+            if (isMuted)
+            {
+                RecorderMicMeterBar.Width = 0;
+                return;
+            }
+
+            float lvl = _activeCaptureSession != null && _activeCaptureSession.IsRecordingToFile
+                ? _activeCaptureSession.CurrentMicLevel
+                : MicrophoneService.ReadSystemMicPeakLevel();
+            RecorderMicMeterBar.Width = Math.Max(0, Math.Min(150, Math.Round(lvl * 150.0)));
+        }
+
+        private CaptureOptions BuildCurrentCaptureOptions(string outputPath)
+        {
+            CaptureOptions opts = new CaptureOptions
+            {
+                TargetKind = _recorderUseSingleWindow ? CaptureTargetKind.SingleWindow : CaptureTargetKind.FullScreen,
+                LockedWindowHandle = _selectedLockedHwnd,
+                LockedWindowTitle = _selectedLockedTitle,
+                Quality = _recordingQuality,
+                CaptureMic = true,
+                StartMicMuted = _recorderMicMuted,
+                CaptureSystemAudio = _recorderIncludeSystemAudio,
+                WaveInDeviceIndex = (_selectedMicIdx >= 0 && _selectedMicIdx < _microphones.Count)
+                    ? _microphones[_selectedMicIdx].WaveInIndex
+                    : -1,
+                OutputFilePath = outputPath
+            };
+
+            if (_selectedMonitorIndex >= 0 && _selectedMonitorIndex < _recorderMonitors.Count)
+            {
+                opts.MonitorBounds = _recorderMonitors[_selectedMonitorIndex].Option.Bounds;
+            }
+            else
+            {
+                List<MonitorCaptureOption> mons = ScreenRecorderService.EnumerateMonitors();
+                if (mons.Count > 0) opts.MonitorBounds = mons[0].Bounds;
+            }
+
+            return opts;
+        }
+
+        private bool EnsureValidTargetSelected()
+        {
+            if (!_recorderUseSingleWindow)
+            {
+                return true;
+            }
+            if (_selectedLockedHwnd != IntPtr.Zero && NativeMethods.IsWindow(_selectedLockedHwnd))
+            {
+                return true;
+            }
+            ShowMissingAlert(null, "Select an open application window to lock onto first.");
+            return false;
+        }
+
+        private void RecorderModeWindowBtn_Click(object sender, RoutedEventArgs e)
+        {
+            _recorderUseSingleWindow = true;
+            RefreshRecorderStateUi();
+            RepositionNearLastOrbIfExpanded();
+        }
+
+        private void RecorderModeScreenBtn_Click(object sender, RoutedEventArgs e)
+        {
+            _recorderUseSingleWindow = false;
+            RefreshRecorderStateUi();
+            RepositionNearLastOrbIfExpanded();
+        }
+
+        private void RecorderQualityBtn_Click(object sender, RoutedEventArgs e)
+        {
+            if (_recordingQuality == RecordingQualityPreset.Standard) _recordingQuality = RecordingQualityPreset.High;
+            else if (_recordingQuality == RecordingQualityPreset.High) _recordingQuality = RecordingQualityPreset.Compact;
+            else _recordingQuality = RecordingQualityPreset.Standard;
+            RefreshRecorderStateUi();
+        }
+
+        private void RefreshRecorderTargetsBtn_Click(object sender, RoutedEventArgs e)
+        {
+            RefreshRecorderTargetsAsync();
+        }
+
+        private void RecorderCycleMic_Click(object sender, MouseButtonEventArgs e)
+        {
+            if (_microphones.Count > 1)
+            {
+                _selectedMicIdx = (_selectedMicIdx + 1) % _microphones.Count;
+                RefreshRecorderStateUi();
+            }
+        }
+
+        private void RecorderMicMuteBtn_Click(object sender, RoutedEventArgs e)
+        {
+            _recorderMicMuted = !_recorderMicMuted;
+            MicrophoneService.SetSystemMicMuted(_recorderMicMuted);
+            if (_activeCaptureSession != null)
+            {
+                _activeCaptureSession.IsMicMuted = _recorderMicMuted;
+            }
+            if (_activeCaptureHud != null)
+            {
+                _activeCaptureHud.SyncMicVisual();
+            }
+            RefreshRecorderStateUi();
+        }
+
+        private void RecorderSystemAudioCheck_Click(object sender, RoutedEventArgs e)
+        {
+            _recorderIncludeSystemAudio = RecorderSystemAudioCheck.IsChecked == true;
+        }
+
+        private void RecorderWinMicStatusBtn_Click(object sender, RoutedEventArgs e)
+        {
+            bool nextMuted = !MicrophoneService.IsSystemMicMuted();
+            MicrophoneService.SetSystemMicMuted(nextMuted);
+            _recorderMicMuted = nextMuted;
+            if (_activeCaptureSession != null) _activeCaptureSession.IsMicMuted = nextMuted;
+            if (_activeCaptureHud != null) _activeCaptureHud.SyncMicVisual();
+            RefreshRecorderStateUi();
+        }
+
+        private void RecorderTargetRow_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+        {
+            Border bd = sender as Border;
+            RecorderTargetPickItem picked = bd != null ? bd.DataContext as RecorderTargetPickItem : null;
+            if (picked == null) return;
+
+            for (int i = 0; i < _recorderWindows.Count; i++)
+            {
+                _recorderWindows[i].IsSelectedTarget = false;
+            }
+            picked.IsSelectedTarget = true;
+            _selectedLockedHwnd = picked.WindowHandle;
+            _selectedLockedTitle = picked.DisplayName;
+        }
+
+        private void RecorderMonitorRow_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+        {
+            Border bd = sender as Border;
+            MonitorTargetPickItem picked = bd != null ? bd.DataContext as MonitorTargetPickItem : null;
+            if (picked == null || picked.Option == null) return;
+
+            for (int i = 0; i < _recorderMonitors.Count; i++)
+            {
+                _recorderMonitors[i].IsSelected = false;
+            }
+            picked.IsSelected = true;
+            _selectedMonitorIndex = picked.Option.Index;
+        }
+
+        private void StartStopRecordBtn_Click(object sender, RoutedEventArgs e)
+        {
+            if (_activeCaptureSession != null && _activeCaptureSession.IsRunning && _activeCaptureSession.IsRecordingToFile)
+            {
+                CaptureStopResult res = _activeCaptureHud != null
+                    ? _activeCaptureHud.StopAndFinalizeSession()
+                    : _activeCaptureSession.Stop();
+                if (res != null && !string.IsNullOrEmpty(res.OutputFilePath))
+                {
+                    RecorderSavedStatusText.Text = res.Success
+                        ? ("Saved " + Path.GetFileName(res.OutputFilePath))
+                        : ("Error: " + res.ErrorMessage);
+                }
+                RefreshRecorderStateUi();
+                return;
+            }
+
+            if (!EnsureValidTargetSelected()) return;
+
+            bool keepStageOpen = _activeShareStage != null && _activeShareStage.IsVisible;
+            if (_activeCaptureSession != null)
+            {
+                ScreenCaptureSession old = _activeCaptureSession;
+                _activeCaptureSession = null;
+                try { old.Stop(); } catch { }
+            }
+            if (_activeCaptureHud != null)
+            {
+                CaptureHudWindow oldHud = _activeCaptureHud;
+                _activeCaptureHud = null;
+                try { oldHud.Close(); } catch { }
+            }
+
+            CaptureOptions opts = BuildCurrentCaptureOptions(string.Empty);
+            ScreenCaptureSession session = new ScreenCaptureSession(opts, true);
+            string err;
+            if (!session.Start(out err))
+            {
+                session.Dispose();
+                ShowMissingAlert(null, string.IsNullOrWhiteSpace(err) ? "Could not start screen recording." : err);
+                return;
+            }
+
+            AttachActiveSession(session, opts, keepStageOpen);
+            RecorderSavedStatusText.Text = "Recording started...";
+            RefreshRecorderStateUi();
+            Collapse(false);
+        }
+
+        private void OpenShareStageBtn_Click(object sender, RoutedEventArgs e)
+        {
+            if (!EnsureValidTargetSelected()) return;
+
+            if (_activeCaptureSession != null && _activeCaptureSession.IsRunning)
+            {
+                ShowOrReuseShareStage(_activeCaptureSession, _activeCaptureSession.LockedLabel);
+                Collapse(false);
+                return;
+            }
+
+            CaptureOptions opts = BuildCurrentCaptureOptions(string.Empty);
+            ScreenCaptureSession session = new ScreenCaptureSession(opts, false);
+            string err;
+            if (!session.Start(out err))
+            {
+                session.Dispose();
+                ShowMissingAlert(null, string.IsNullOrWhiteSpace(err) ? "Could not start live share stage." : err);
+                return;
+            }
+
+            AttachActiveSession(session, opts, true);
+            RecorderSavedStatusText.Text = "Share Stage active (locked)";
+            RefreshRecorderStateUi();
+            Collapse(false);
+        }
+
+        private void AttachActiveSession(ScreenCaptureSession session, CaptureOptions opts, bool openShareStage)
+        {
+            _activeCaptureSession = session;
+
+            _activeCaptureHud = new CaptureHudWindow();
+            _activeCaptureHud.AttachSession(session, opts);
+            _activeCaptureHud.MicMuteToggled += delegate
+            {
+                _recorderMicMuted = session.IsMicMuted;
+                RefreshRecorderStateUi();
+            };
+            _activeCaptureHud.SessionStopped += delegate
+            {
+                if (_activeShareStage != null)
+                {
+                    ShareStageWindow s = _activeShareStage;
+                    _activeShareStage = null;
+                    try { s.Close(); } catch { }
+                }
+                if (_activeCaptureSession == session)
+                {
+                    _activeCaptureSession = null;
+                }
+                RefreshRecorderStateUi();
+            };
+            _activeCaptureHud.Closed += delegate
+            {
+                _activeCaptureHud = null;
+            };
+            _activeCaptureHud.Show();
+
+            if (openShareStage)
+            {
+                ShowOrReuseShareStage(session, session.LockedLabel);
+            }
+        }
+
+        private void ShowOrReuseShareStage(ScreenCaptureSession session, string label)
+        {
+            if (_activeShareStage == null)
+            {
+                _activeShareStage = new ShareStageWindow();
+                _activeShareStage.StageClosed += delegate
+                {
+                    _activeShareStage = null;
+                    // If session was preview-only (not recording video), stopping Share Stage ends the session too.
+                    if (_activeCaptureSession != null && !_activeCaptureSession.IsRecordingToFile)
+                    {
+                        if (_activeCaptureHud != null)
+                        {
+                            _activeCaptureHud.StopAndFinalizeSession();
+                        }
+                        else if (_activeCaptureSession != null)
+                        {
+                            _activeCaptureSession.Stop();
+                            _activeCaptureSession = null;
+                        }
+                    }
+                };
+            }
+
+            _activeShareStage.AttachSession(session, label);
+            if (!_activeShareStage.IsVisible)
+            {
+                _activeShareStage.Show();
+            }
+            _activeShareStage.Activate();
+        }
+
+        private void RecorderSnapBtn_Click(object sender, RoutedEventArgs e)
+        {
+            if (!EnsureValidTargetSelected()) return;
+            CaptureOptions opts = BuildCurrentCaptureOptions(string.Empty);
+            string saved = ScreenRecorderService.CaptureSingleSnapshotPng(opts);
+            if (!string.IsNullOrEmpty(saved))
+            {
+                RecorderSavedStatusText.Text = "Snapshot saved: " + Path.GetFileName(saved);
+                AnimateFooterHint(false, "Saved PNG snapshot to Videos\\Orbit Captures");
+            }
+            else
+            {
+                ShowMissingAlert(null, "Could not capture snapshot (target may be minimized).");
+            }
+        }
+
+        private void CloseRecorderPanel_Click(object sender, RoutedEventArgs e)
+        {
+            _isRecorderOpen = false;
+            UpdateSettingsModeUi();
+            RepositionNearLastOrbIfExpanded();
+        }
+
+        private void OpenCapturesFolder_Click(object sender, RoutedEventArgs e)
+        {
+            string dir = ScreenRecorderService.GetCapturesDirectory();
+            try
+            {
+                Directory.CreateDirectory(dir);
+                Process.Start(new ProcessStartInfo { FileName = dir, UseShellExecute = true });
+            }
+            catch { }
+        }
+
+        public void ShutdownActiveCaptureSession()
+        {
+            if (_activeShareStage != null)
+            {
+                ShareStageWindow st = _activeShareStage;
+                _activeShareStage = null;
+                try { st.Close(); } catch { }
+            }
+            if (_activeCaptureHud != null)
+            {
+                CaptureHudWindow hud = _activeCaptureHud;
+                _activeCaptureHud = null;
+                try { hud.StopAndFinalizeSession(); } catch { }
+            }
+            else if (_activeCaptureSession != null)
+            {
+                ScreenCaptureSession sess = _activeCaptureSession;
+                _activeCaptureSession = null;
+                try { sess.Stop(); } catch { }
+            }
+        }
+
+        #endregion
+    }
+
+    internal class RecorderTargetPickItem : INotifyPropertyChanged
+    {
+        private bool _isSelectedTarget;
+
+        public IntPtr WindowHandle { get; set; }
+        public string DisplayName { get; set; }
+        public string SubLabel { get; set; }
+        public ImageSource Icon { get; set; }
+
+        public bool IsSelectedTarget
+        {
+            get { return _isSelectedTarget; }
+            set
+            {
+                if (_isSelectedTarget != value)
+                {
+                    _isSelectedTarget = value;
+                    PropertyChangedEventHandler h = PropertyChanged;
+                    if (h != null) h(this, new PropertyChangedEventArgs("IsSelectedTarget"));
+                }
+            }
+        }
+
+        public event PropertyChangedEventHandler PropertyChanged;
+    }
+
+    internal class MonitorTargetPickItem : INotifyPropertyChanged
+    {
+        private bool _isSelected;
+
+        public MonitorCaptureOption Option { get; set; }
+        public string DisplayLabel { get; set; }
+
+        public bool IsSelected
+        {
+            get { return _isSelected; }
+            set
+            {
+                if (_isSelected != value)
+                {
+                    _isSelected = value;
+                    PropertyChangedEventHandler h = PropertyChanged;
+                    if (h != null) h(this, new PropertyChangedEventArgs("IsSelected"));
+                }
+            }
+        }
+
+        public event PropertyChangedEventHandler PropertyChanged;
     }
 
     internal class InstalledAppPickItem : INotifyPropertyChanged

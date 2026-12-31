@@ -23,6 +23,8 @@ namespace OrbitLauncher.Services
         {
             new KeyValuePair<string, string>("settings", "Settings"),
             new KeyValuePair<string, string>("bluetooth", "Bluetooth"),
+            new KeyValuePair<string, string>("screenrecord", "Screen Recorder"),
+            new KeyValuePair<string, string>("gamebar", "Game Bar (Win+G)"),
             new KeyValuePair<string, string>("calculator", "Calculator"),
             new KeyValuePair<string, string>("calendar", "Calendar"),
             new KeyValuePair<string, string>("camera", "Camera"),
@@ -53,6 +55,8 @@ namespace OrbitLauncher.Services
             string n = displayName ?? string.Empty;
 
             if (ContainsIgnoreCase(s, "orbit://bluetooth") || ContainsIgnoreCase(s, "ms-settings:bluetooth")) return "bluetooth";
+            if (ContainsIgnoreCase(s, "orbit://recorder")) return "screenrecord";
+            if (ContainsIgnoreCase(s, "orbit://gamebar") || ContainsIgnoreCase(s, "XboxGamingOverlay") || ContainsIgnoreCase(s, "ms-gamebar")) return "gamebar";
             if (ContainsIgnoreCase(s, "immersivecontrolpanel")) return "settings";
             if (ContainsIgnoreCase(s, "WindowsCalculator")) return "calculator";
             if (ContainsIgnoreCase(s, "windowslive.calendar")) return "calendar";
@@ -77,6 +81,8 @@ namespace OrbitLauncher.Services
             if (ShellLinkResolver.IsShellAppPath(s) || ShellLinkResolver.IsWebUrl(s) || s.StartsWith("orbit://", StringComparison.OrdinalIgnoreCase))
             {
                 if (string.Equals(n, "Bluetooth", StringComparison.OrdinalIgnoreCase)) return "bluetooth";
+                if (ContainsIgnoreCase(n, "Screen Recorder") || ContainsIgnoreCase(n, "Screen Share")) return "screenrecord";
+                if (ContainsIgnoreCase(n, "Game Bar") || ContainsIgnoreCase(n, "Win+G")) return "gamebar";
                 if (string.Equals(n, "Settings", StringComparison.OrdinalIgnoreCase)) return "settings";
                 if (string.Equals(n, "Calculator", StringComparison.OrdinalIgnoreCase)) return "calculator";
                 if (string.Equals(n, "Calendar", StringComparison.OrdinalIgnoreCase)) return "calendar";
@@ -187,6 +193,8 @@ namespace OrbitLauncher.Services
             {
                 if (key == "settings") DrawSettings(dc);
                 else if (key == "bluetooth") DrawBluetooth(dc);
+                else if (key == "screenrecord") DrawScreenRecord(dc);
+                else if (key == "gamebar") DrawGameBar(dc);
                 else if (key == "calculator") DrawCalculator(dc);
                 else if (key == "calendar") DrawCalendar(dc);
                 else if (key == "camera") DrawCamera(dc);
@@ -840,6 +848,107 @@ namespace OrbitLauncher.Services
                 LineJoin = PenLineJoin.Round
             };
             dc.DrawGeometry(null, runePen, rune);
+        }
+
+        private static void DrawScreenRecord(DrawingContext dc)
+        {
+            // Obsidian midnight base with subtle baby-blue rim (zero white/solid clutter)
+            DrawSquircleBase(dc, Color.FromRgb(26, 39, 58), Color.FromRgb(12, 18, 28), Color.FromArgb(175, 137, 207, 240));
+
+            // Soft baby-blue inner monitor glow
+            RadialGradientBrush aura = new RadialGradientBrush(
+                Color.FromArgb(65, 137, 207, 240),
+                Color.FromArgb(0, 18, 28, 42));
+            dc.DrawEllipse(aura, null, new Point(48, 48), 32, 28);
+
+            // Clean screen capture frame with crisp rounded corners
+            LinearGradientBrush screenGrad = new LinearGradientBrush(
+                Color.FromRgb(52, 128, 196),
+                Color.FromRgb(22, 62, 114),
+                135);
+            dc.DrawRoundedRectangle(
+                screenGrad,
+                new Pen(new SolidColorBrush(Color.FromArgb(220, 189, 230, 252)), 2.2),
+                new Rect(18, 23, 60, 42),
+                8,
+                8);
+
+            // Stand base bar under monitor frame
+            dc.DrawRoundedRectangle(
+                new SolidColorBrush(Color.FromArgb(215, 189, 230, 252)),
+                null,
+                new Rect(35, 70, 26, 4.5),
+                2.2,
+                2.2);
+
+            // Crisp app-lock viewfinder corner brackets inside the screen
+            Pen bracketPen = new Pen(new SolidColorBrush(Color.FromArgb(220, 235, 248, 255)), 2.4)
+            {
+                StartLineCap = PenLineCap.Round,
+                EndLineCap = PenLineCap.Round,
+                LineJoin = PenLineJoin.Round
+            };
+            // Top-left bracket
+            dc.DrawLine(bracketPen, new Point(25, 36), new Point(25, 30));
+            dc.DrawLine(bracketPen, new Point(25, 30), new Point(32, 30));
+            // Bottom-right bracket
+            dc.DrawLine(bracketPen, new Point(71, 52), new Point(71, 58));
+            dc.DrawLine(bracketPen, new Point(71, 58), new Point(64, 58));
+
+            // Glowing red/coral REC circle + bright core in center
+            dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(90, 255, 92, 108)), null, new Point(48, 44), 13.5, 13.5);
+            dc.DrawEllipse(
+                new LinearGradientBrush(Color.FromRgb(255, 112, 128), Color.FromRgb(222, 46, 72), 135),
+                new Pen(Brushes.White, 2.0),
+                new Point(48, 44),
+                9.5,
+                9.5);
+        }
+
+        private static void DrawGameBar(DrawingContext dc)
+        {
+            // Vibrant electric emerald-cyan gaming overlay badge
+            DrawSquircleBase(dc, Color.FromRgb(22, 168, 120), Color.FromRgb(10, 88, 72), Color.FromArgb(175, 152, 245, 212));
+
+            RadialGradientBrush aura = new RadialGradientBrush(
+                Color.FromArgb(80, 175, 255, 225),
+                Color.FromArgb(0, 16, 120, 90));
+            dc.DrawEllipse(aura, null, new Point(48, 48), 28, 28);
+
+            // Stylized modern gamepad silhouette
+            StreamGeometry pad = new StreamGeometry();
+            using (StreamGeometryContext g = pad.Open())
+            {
+                g.BeginFigure(new Point(29, 34), true, true);
+                g.LineTo(new Point(67, 34), true, false);
+                g.BezierTo(new Point(77, 34), new Point(80, 56), new Point(72, 65), true, false);
+                g.BezierTo(new Point(67, 70), new Point(61, 61), new Point(57, 56), true, false);
+                g.LineTo(new Point(39, 56), true, false);
+                g.BezierTo(new Point(35, 61), new Point(29, 70), new Point(24, 65), true, false);
+                g.BezierTo(new Point(16, 56), new Point(19, 34), new Point(29, 34), true, false);
+            }
+            dc.DrawGeometry(
+                new LinearGradientBrush(Color.FromRgb(250, 255, 253), Color.FromRgb(208, 242, 232), 90),
+                new Pen(new SolidColorBrush(Color.FromArgb(140, 8, 56, 44)), 1.5),
+                pad);
+
+            // D-pad on left grip
+            Pen dpadPen = new Pen(new SolidColorBrush(Color.FromRgb(14, 108, 82)), 3.2)
+            {
+                StartLineCap = PenLineCap.Round,
+                EndLineCap = PenLineCap.Round
+            };
+            dc.DrawLine(dpadPen, new Point(31, 45), new Point(39, 45));
+            dc.DrawLine(dpadPen, new Point(35, 41), new Point(35, 49));
+
+            // Face buttons on right grip (4 crisp glowing dots)
+            dc.DrawEllipse(new SolidColorBrush(Color.FromRgb(245, 196, 62)), null, new Point(61, 40.5), 2.3, 2.3);
+            dc.DrawEllipse(new SolidColorBrush(Color.FromRgb(54, 152, 248)), null, new Point(56.5, 45), 2.3, 2.3);
+            dc.DrawEllipse(new SolidColorBrush(Color.FromRgb(236, 76, 86)), null, new Point(65.5, 45), 2.3, 2.3);
+            dc.DrawEllipse(new SolidColorBrush(Color.FromRgb(42, 186, 118)), null, new Point(61, 49.5), 2.3, 2.3);
+
+            // Top glowing overlay pill ("G" / guide indicator)
+            dc.DrawEllipse(new SolidColorBrush(Color.FromRgb(16, 152, 112)), null, new Point(48, 41), 3.2, 3.2);
         }
 
         private static void DrawArcCompat(DrawingContext dc, Pen pen, Point start, Point end, double radius, bool upwardArc)

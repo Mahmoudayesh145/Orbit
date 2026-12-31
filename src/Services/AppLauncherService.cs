@@ -22,11 +22,19 @@ namespace OrbitLauncher.Services
     public static class AppLauncherService
     {
         public const string InternalBluetoothUri = "orbit://bluetooth";
+        public const string InternalRecorderUri = "orbit://recorder";
+        public const string InternalGameBarUri = "orbit://gamebar";
 
         public static bool IsInternalToolUri(string path)
         {
             return !string.IsNullOrWhiteSpace(path) &&
                    path.Trim().StartsWith("orbit://", StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static bool IsUriMatch(string path, string expectedUri)
+        {
+            return !string.IsNullOrWhiteSpace(path) &&
+                   string.Equals(path.Trim(), expectedUri, StringComparison.OrdinalIgnoreCase);
         }
 
         public static bool ValidateAvailability(AppEntry entry)
@@ -36,7 +44,18 @@ namespace OrbitLauncher.Services
             if (IsInternalToolUri(entry.TargetPath) || IsInternalToolUri(entry.SourcePath))
             {
                 entry.IsMissing = false;
-                entry.StatusHint = "Built-in Orbit Bluetooth Manager";
+                if (IsUriMatch(entry.SourcePath, InternalRecorderUri) || IsUriMatch(entry.TargetPath, InternalRecorderUri))
+                {
+                    entry.StatusHint = "Built-in Screen Recorder & Locked App Share";
+                }
+                else if (IsUriMatch(entry.SourcePath, InternalGameBarUri) || IsUriMatch(entry.TargetPath, InternalGameBarUri))
+                {
+                    entry.StatusHint = "Xbox Game Bar Overlay (Win+G)";
+                }
+                else
+                {
+                    entry.StatusHint = "Built-in Orbit Bluetooth Manager";
+                }
                 return true;
             }
 
@@ -167,6 +186,10 @@ namespace OrbitLauncher.Services
             {
                 if (IsInternalToolUri(entry.TargetPath) || IsInternalToolUri(entry.SourcePath))
                 {
+                    if (IsUriMatch(entry.SourcePath, InternalGameBarUri) || IsUriMatch(entry.TargetPath, InternalGameBarUri))
+                    {
+                        return OpenGameBarOverlay();
+                    }
                     return new LaunchOutcome { Success = true };
                 }
 
@@ -318,6 +341,35 @@ namespace OrbitLauncher.Services
             }
             catch
             {
+            }
+        }
+
+        public static LaunchOutcome OpenGameBarOverlay()
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = "ms-gamebar:",
+                    UseShellExecute = true
+                });
+                return new LaunchOutcome { Success = true };
+            }
+            catch
+            {
+                try
+                {
+                    NativeMethods.SendWinPlusG();
+                    return new LaunchOutcome { Success = true };
+                }
+                catch (Exception ex)
+                {
+                    return new LaunchOutcome
+                    {
+                        Success = false,
+                        Message = string.Format("Could not open Xbox Game Bar (Win+G): {0}", ex.Message)
+                    };
+                }
             }
         }
     }

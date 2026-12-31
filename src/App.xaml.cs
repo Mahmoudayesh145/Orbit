@@ -439,6 +439,11 @@ namespace OrbitLauncher
 
         protected override void OnExit(ExitEventArgs e)
         {
+            if (_panelWindow != null)
+            {
+                _panelWindow.ShutdownActiveCaptureSession();
+            }
+
             SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
             if (_startupStabilizeTimer != null)
             {
