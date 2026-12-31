@@ -30,7 +30,7 @@
                                      Width="16"
                                      Height="16"
                                      HorizontalAlignment="Left"
-                                     Fill="#EBF0F6FF">
+                                     Fill="#EBF3F4F6">
                                 <Ellipse.RenderTransform>
                                     <TranslateTransform x:Name="KnobTranslate" X="0" />
                                 </Ellipse.RenderTransform>
@@ -41,14 +41,14 @@
                                 <Setter TargetName="Track" Property="Background">
                                     <Setter.Value>
                                         <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                            <GradientStop Color="#8B9BFF" Offset="0" />
-                                            <GradientStop Color="#5CE1E6" Offset="0.55" />
-                                            <GradientStop Color="#E879F9" Offset="1" />
+                                            <GradientStop Color="#ECDAAD" Offset="0" />
+                                            <GradientStop Color="#DFBE7A" Offset="0.55" />
+                                            <GradientStop Color="#C49D52" Offset="1" />
                                         </LinearGradientBrush>
                                     </Setter.Value>
                                 </Setter>
                                 <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right" />
-                                <Setter TargetName="Knob" Property="Fill" Value="#0E121A" />
+                                <Setter TargetName="Knob" Property="Fill" Value="#111317" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -82,8 +82,8 @@
                                 <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
                             </Trigger>
                             <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="PillBd" Property="Background" Value="#2A7C8CFF" />
-                                <Setter TargetName="PillBd" Property="BorderBrush" Value="#707C8CFF" />
+                                <Setter TargetName="PillBd" Property="Background" Value="#26DFBE7A" />
+                                <Setter TargetName="PillBd" Property="BorderBrush" Value="#70DFBE7A" />
                                 <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
@@ -130,9 +130,9 @@
                     Drop="PanelCard_Drop">
                 <Border.BorderBrush>
                     <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                        <GradientStop Color="#668B9BFF" Offset="0" />
-                        <GradientStop Color="#555CE1E6" Offset="0.5" />
-                        <GradientStop Color="#4CE879F9" Offset="1" />
+                        <GradientStop Color="#5CD0D6E0" Offset="0" />
+                        <GradientStop Color="#44DFBE7A" Offset="0.5" />
+                        <GradientStop Color="#349CA3AF" Offset="1" />
                     </LinearGradientBrush>
                 </Border.BorderBrush>
 
@@ -156,9 +156,9 @@
                         <Border Width="9" Height="9" CornerRadius="4.5" Margin="0,1,8,0">
                             <Border.Background>
                                 <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                    <GradientStop Color="#8B9BFF" Offset="0" />
-                                    <GradientStop Color="#5CE1E6" Offset="0.5" />
-                                    <GradientStop Color="#E879F9" Offset="1" />
+                                    <GradientStop Color="#ECDAAD" Offset="0" />
+                                    <GradientStop Color="#DFBE7A" Offset="0.55" />
+                                    <GradientStop Color="#C49D52" Offset="1" />
                                 </LinearGradientBrush>
                             </Border.Background>
                         </Border>
@@ -209,8 +209,8 @@
                 <Border x:Name="AlertBanner"
                         Grid.Row="2"
                         Visibility="Collapsed"
-                        Background="#24F6B94E"
-                        BorderBrush="#55F6B94E"
+                        Background="#24F28B3C"
+                        BorderBrush="#55F28B3C"
                         BorderThickness="1"
                         CornerRadius="10"
                         Padding="10,7"
@@ -226,7 +226,7 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <TextBlock x:Name="AlertText"
-                                       Foreground="#FFE3AA"
+                                       Foreground="#FFD8BE"
                                        FontFamily="Segoe UI"
                                        FontSize="11.5"
                                        TextWrapping="Wrap"
@@ -234,7 +234,7 @@
                             <Button Grid.Column="1"
                                     Content="✕"
                                     Click="DismissAlert_Click"
-                                    Foreground="#FFE3AA"
+                                    Foreground="#FFD8BE"
                                     Background="Transparent"
                                     BorderThickness="0"
                                     Padding="4,0"
@@ -248,7 +248,7 @@
                                     Visibility="Collapsed">
                             <Button Content="Locate..."
                                     Click="AlertLocate_Click"
-                                    Foreground="#0E121A"
+                                    Foreground="#111317"
                                     Background="{StaticResource WarningAmberBrush}"
                                     BorderThickness="0"
                                     FontSize="11"
@@ -324,9 +324,9 @@
                                             Drop="Tile_Drop">
                                         <Border.Background>
                                             <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                                <GradientStop Color="#1F8B9BFF" Offset="0" />
-                                                <GradientStop Color="#14FFFFFF" Offset="0.45" />
-                                                <GradientStop Color="#14E879F9" Offset="1" />
+                                                <GradientStop Color="#16FFFFFF" Offset="0" />
+                                                <GradientStop Color="#0DFFFFFF" Offset="0.5" />
+                                                <GradientStop Color="#12D0D6E0" Offset="1" />
                                             </LinearGradientBrush>
                                         </Border.Background>
                                         <Border.RenderTransform>
@@ -341,7 +341,7 @@
                                                     <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="12" />
                                                     <TextBlock Text="{Binding StatusHint}"
                                                                FontSize="10.5"
-                                                               Foreground="#9AA4B8"
+                                                               Foreground="#9CA3AF"
                                                                TextTrimming="CharacterEllipsis"
                                                                Margin="0,2,0,0" />
                                                 </StackPanel>
@@ -381,7 +381,7 @@
                                                 </Border.Background>
                                             </Border>
 
-                                            <!-- Luminous hover highlight & aurora gradient rim -->
+                                            <!-- Luminous hover highlight & satin champagne-titanium rim -->
                                             <Border x:Name="HoverGlowOverlay"
                                                     CornerRadius="12"
                                                     BorderThickness="1.75"
@@ -389,23 +389,23 @@
                                                     IsHitTestVisible="False">
                                                 <Border.Background>
                                                     <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                                        <GradientStop Color="#708B9BFF" Offset="0" />
-                                                        <GradientStop Color="#4D5CE1E6" Offset="0.55" />
-                                                        <GradientStop Color="#42E879F9" Offset="1" />
+                                                        <GradientStop Color="#38DFBE7A" Offset="0" />
+                                                        <GradientStop Color="#22DCE1EA" Offset="0.55" />
+                                                        <GradientStop Color="#22C49D52" Offset="1" />
                                                     </LinearGradientBrush>
                                                 </Border.Background>
                                                 <Border.BorderBrush>
                                                     <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                                        <GradientStop Color="#FF9AA8FF" Offset="0" />
-                                                        <GradientStop Color="#FF5CE1E6" Offset="0.5" />
-                                                        <GradientStop Color="#FFF472B6" Offset="1" />
+                                                        <GradientStop Color="#FFEBD7A7" Offset="0" />
+                                                        <GradientStop Color="#FFD8DEE8" Offset="0.5" />
+                                                        <GradientStop Color="#FFC69F54" Offset="1" />
                                                     </LinearGradientBrush>
                                                 </Border.BorderBrush>
                                             </Border>
 
                                             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Margin="6,10">
                                                 <Grid Width="38" Height="38" HorizontalAlignment="Center">
-                                                    <!-- Soft radial aurora glow behind icon on hover -->
+                                                    <!-- Soft radial warm champagne-titanium glow behind icon on hover -->
                                                     <Ellipse x:Name="AmbientIconAura"
                                                              Width="64"
                                                              Height="64"
@@ -418,15 +418,15 @@
                                                         </Ellipse.RenderTransform>
                                                         <Ellipse.Fill>
                                                             <RadialGradientBrush>
-                                                                <GradientStop Color="#DD8B9BFF" Offset="0" />
-                                                                <GradientStop Color="#775CE1E6" Offset="0.48" />
-                                                                <GradientStop Color="#44E879F9" Offset="0.78" />
-                                                                <GradientStop Color="#00E879F9" Offset="1" />
+                                                                <GradientStop Color="#88DFBE7A" Offset="0" />
+                                                                <GradientStop Color="#44DCE1EA" Offset="0.48" />
+                                                                <GradientStop Color="#22C49D52" Offset="0.78" />
+                                                                <GradientStop Color="#00C49D52" Offset="1" />
                                                             </RadialGradientBrush>
                                                         </Ellipse.Fill>
                                                     </Ellipse>
 
-                                                    <!-- Click / launch aurora pulse ring -->
+                                                    <!-- Click / launch pulse ring -->
                                                     <Ellipse x:Name="LaunchRipple"
                                                              Width="46"
                                                              Height="46"
@@ -440,9 +440,9 @@
                                                         </Ellipse.RenderTransform>
                                                         <Ellipse.Stroke>
                                                             <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                                                <GradientStop Color="#FF8B9BFF" Offset="0" />
-                                                                <GradientStop Color="#FF5CE1E6" Offset="0.5" />
-                                                                <GradientStop Color="#FFF472B6" Offset="1" />
+                                                                <GradientStop Color="#FFEBD7A7" Offset="0" />
+                                                                <GradientStop Color="#FFD8DEE8" Offset="0.5" />
+                                                                <GradientStop Color="#FFC49D52" Offset="1" />
                                                             </LinearGradientBrush>
                                                         </Ellipse.Stroke>
                                                     </Ellipse>
@@ -471,7 +471,7 @@
                                                                 Height="14"
                                                                 CornerRadius="7"
                                                                 Background="{StaticResource WarningAmberBrush}"
-                                                                BorderBrush="#141720"
+                                                                BorderBrush="#121316"
                                                                 BorderThickness="1.5"
                                                                 HorizontalAlignment="Right"
                                                                 VerticalAlignment="Top"
@@ -480,7 +480,7 @@
                                                             <TextBlock Text="!"
                                                                        FontSize="9.5"
                                                                        FontWeight="Bold"
-                                                                       Foreground="#141720"
+                                                                       Foreground="#121316"
                                                                        HorizontalAlignment="Center"
                                                                        VerticalAlignment="Center"
                                                                        Margin="0,-1,0,0" />
@@ -562,7 +562,7 @@
                                 <TextBox x:Name="AddSearchBox"
                                          Background="Transparent"
                                          Foreground="{StaticResource TextPrimaryBrush}"
-                                         CaretBrush="{StaticResource AccentCyanBrush}"
+                                         CaretBrush="{StaticResource AccentPrimaryBrush}"
                                          BorderThickness="0"
                                          FontFamily="Segoe UI"
                                          FontSize="12"
@@ -624,8 +624,8 @@
                                                     <Button.Style>
                                                         <Style TargetType="Button">
                                                             <Setter Property="Content" Value="+ Add" />
-                                                            <Setter Property="Foreground" Value="#F2F5FA" />
-                                                            <Setter Property="Background" Value="#267C8CFF" />
+                                                            <Setter Property="Foreground" Value="#F3F4F6" />
+                                                            <Setter Property="Background" Value="#24FFFFFF" />
                                                             <Setter Property="Template">
                                                                 <Setter.Value>
                                                                     <ControlTemplate TargetType="Button">
@@ -646,8 +646,8 @@
                                                             <Style.Triggers>
                                                                 <DataTrigger Binding="{Binding IsAdded}" Value="True">
                                                                     <Setter Property="Content" Value="✓ Added" />
-                                                                    <Setter Property="Foreground" Value="#5CE1E6" />
-                                                                    <Setter Property="Background" Value="#1E5CE1E6" />
+                                                                    <Setter Property="Foreground" Value="#6CE0AD" />
+                                                                    <Setter Property="Background" Value="#1A5CD6A0" />
                                                                 </DataTrigger>
                                                             </Style.Triggers>
                                                         </Style>
@@ -850,9 +850,9 @@
                         </Ellipse.RenderTransform>
                         <Ellipse.Fill>
                             <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                <GradientStop Color="#8B9BFF" Offset="0" />
-                                <GradientStop Color="#5CE1E6" Offset="0.5" />
-                                <GradientStop Color="#E879F9" Offset="1" />
+                                <GradientStop Color="#ECDAAD" Offset="0" />
+                                <GradientStop Color="#DFBE7A" Offset="0.5" />
+                                <GradientStop Color="#C49D52" Offset="1" />
                             </LinearGradientBrush>
                         </Ellipse.Fill>
                     </Ellipse>

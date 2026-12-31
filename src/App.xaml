@@ -5,34 +5,34 @@
     <Application.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
 
-        <!-- Color Tokens -->
-        <Color x:Key="PanelBgColor">#ED141720</Color>
+        <!-- Color Tokens (Obsidian Charcoal, Brushed Titanium & Satin Champagne) -->
+        <Color x:Key="PanelBgColor">#F0121316</Color>
         <Color x:Key="CardSurfaceColor">#12FFFFFF</Color>
-        <Color x:Key="CardHoverColor">#22FFFFFF</Color>
-        <Color x:Key="CardPressedColor">#2EFFFFFF</Color>
-        <Color x:Key="BorderSubtleColor">#29FFFFFF</Color>
-        <Color x:Key="AccentIndigoColor">#7C8CFF</Color>
-        <Color x:Key="AccentCyanColor">#5CE1E6</Color>
-        <Color x:Key="TextPrimaryColor">#F2F5FA</Color>
-        <Color x:Key="TextSecondaryColor">#9AA4B8</Color>
-        <Color x:Key="WarningAmberColor">#F6B94E</Color>
+        <Color x:Key="CardHoverColor">#20FFFFFF</Color>
+        <Color x:Key="CardPressedColor">#2CFFFFFF</Color>
+        <Color x:Key="BorderSubtleColor">#26FFFFFF</Color>
+        <Color x:Key="AccentPrimaryColor">#DEC080</Color>
+        <Color x:Key="AccentSecondaryColor">#DCE1EA</Color>
+        <Color x:Key="TextPrimaryColor">#F3F4F6</Color>
+        <Color x:Key="TextSecondaryColor">#9CA3AF</Color>
+        <Color x:Key="WarningAmberColor">#F28B3C</Color>
 
         <SolidColorBrush x:Key="PanelBgBrush" Color="{StaticResource PanelBgColor}" />
         <SolidColorBrush x:Key="CardSurfaceBrush" Color="{StaticResource CardSurfaceColor}" />
         <SolidColorBrush x:Key="CardHoverBrush" Color="{StaticResource CardHoverColor}" />
         <SolidColorBrush x:Key="CardPressedBrush" Color="{StaticResource CardPressedColor}" />
         <SolidColorBrush x:Key="BorderSubtleBrush" Color="{StaticResource BorderSubtleColor}" />
-        <SolidColorBrush x:Key="AccentIndigoBrush" Color="{StaticResource AccentIndigoColor}" />
-        <SolidColorBrush x:Key="AccentCyanBrush" Color="{StaticResource AccentCyanColor}" />
+        <SolidColorBrush x:Key="AccentPrimaryBrush" Color="{StaticResource AccentPrimaryColor}" />
+        <SolidColorBrush x:Key="AccentSecondaryBrush" Color="{StaticResource AccentSecondaryColor}" />
         <SolidColorBrush x:Key="TextPrimaryBrush" Color="{StaticResource TextPrimaryColor}" />
         <SolidColorBrush x:Key="TextSecondaryBrush" Color="{StaticResource TextSecondaryColor}" />
         <SolidColorBrush x:Key="WarningAmberBrush" Color="{StaticResource WarningAmberColor}" />
 
         <!-- Minimalist Dark ToolTip -->
         <Style TargetType="{x:Type ToolTip}">
-            <Setter Property="Background" Value="#F51C202D" />
+            <Setter Property="Background" Value="#F51A1C21" />
             <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
-            <Setter Property="BorderBrush" Value="#36FFFFFF" />
+            <Setter Property="BorderBrush" Value="#33FFFFFF" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Padding" Value="10,6" />
             <Setter Property="FontFamily" Value="Segoe UI" />
@@ -59,9 +59,9 @@
 
         <!-- Minimalist Dark ContextMenu -->
         <Style TargetType="{x:Type ContextMenu}">
-            <Setter Property="Background" Value="#F5181C27" />
+            <Setter Property="Background" Value="#F516181D" />
             <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
-            <Setter Property="BorderBrush" Value="#33FFFFFF" />
+            <Setter Property="BorderBrush" Value="#30FFFFFF" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Padding" Value="4" />
             <Setter Property="FontFamily" Value="Segoe UI" />
@@ -108,7 +108,7 @@
                                                Grid.Column="0"
                                                Text="✓"
                                                FontSize="11"
-                                               Foreground="{StaticResource AccentCyanBrush}"
+                                               Foreground="{StaticResource AccentPrimaryBrush}"
                                                VerticalAlignment="Center"
                                                Visibility="Collapsed" />
                                     <ContentPresenter Grid.Column="1"
@@ -132,8 +132,8 @@
                                    IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}"
                                    Focusable="False"
                                    PopupAnimation="Fade">
-                                <Border Background="#F5181C27"
-                                        BorderBrush="#33FFFFFF"
+                                <Border Background="#F516181D"
+                                        BorderBrush="#30FFFFFF"
                                         BorderThickness="1"
                                         CornerRadius="10"
                                         Padding="4">
@@ -208,7 +208,7 @@
 
         <!-- Accent Pill Button Style -->
         <Style x:Key="AccentPillButtonStyle" TargetType="Button">
-            <Setter Property="Foreground" Value="#0E121A" />
+            <Setter Property="Foreground" Value="#111317" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="FontSize" Value="12" />
             <Setter Property="Padding" Value="14,7" />
@@ -219,9 +219,9 @@
                         <Border x:Name="Bd" CornerRadius="9" Padding="{TemplateBinding Padding}">
                             <Border.Background>
                                 <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                    <GradientStop Color="#8B9BFF" Offset="0" />
-                                    <GradientStop Color="#5CE1E6" Offset="0.55" />
-                                    <GradientStop Color="#E879F9" Offset="1" />
+                                    <GradientStop Color="#ECDAAD" Offset="0" />
+                                    <GradientStop Color="#DFBE7A" Offset="0.55" />
+                                    <GradientStop Color="#C49D52" Offset="1" />
                                 </LinearGradientBrush>
                             </Border.Background>
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />

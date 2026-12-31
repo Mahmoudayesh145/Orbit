@@ -11,8 +11,8 @@
         SizeToContent="WidthAndHeight">
     <Border Margin="16"
             Width="300"
-            Background="#F5151822"
-            BorderBrush="#33FFFFFF"
+            Background="#F514161A"
+            BorderBrush="#30FFFFFF"
             BorderThickness="1"
             CornerRadius="14"
             Padding="16">
@@ -31,8 +31,8 @@
             <TextBox x:Name="InputBox"
                      Background="#16FFFFFF"
                      Foreground="{StaticResource TextPrimaryBrush}"
-                     CaretBrush="{StaticResource AccentCyanBrush}"
-                     BorderBrush="#38FFFFFF"
+                     CaretBrush="{StaticResource AccentPrimaryBrush}"
+                     BorderBrush="#34FFFFFF"
                      BorderThickness="1"
                      Padding="10,7"
                      FontFamily="Segoe UI"
