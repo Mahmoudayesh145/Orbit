@@ -328,6 +328,12 @@
                                                 <MenuItem Header="Run as Administrator" Click="TileRunAdmin_Click" />
                                                 <Separator />
                                                 <MenuItem Header="Rename..." Click="TileRename_Click" />
+                                                <MenuItem x:Name="ChangeIconMenu" Header="Icon">
+                                                    <MenuItem Header="Choose Image or Icon File..." Click="TileChooseIconFile_Click" />
+                                                    <MenuItem x:Name="PresetIconsMenu" Header="Modern System Icons" />
+                                                    <Separator />
+                                                    <MenuItem Header="Reset to Default Icon" Click="TileResetIcon_Click" />
+                                                </MenuItem>
                                                 <MenuItem x:Name="MoveCategoryMenu" Header="Category" />
                                                 <MenuItem Header="Open File Location" Click="TileOpenLocation_Click" />
                                                 <MenuItem Header="Locate Target..." Click="TileLocate_Click" />

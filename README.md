@@ -62,6 +62,7 @@ It runs as two decoupled, hardware-accelerated WPF windows (`FloatingOrbWindow` 
 - **Flexible Sources**: Supports `.exe` executables, `.lnk` Windows shortcuts, `.url` internet shortcuts, `shell:AppsFolder\<AppID>` entries, and direct `http://` / `https://` web URLs.
 - **Explorer Drag-and-Drop**: Drop `.exe`, `.lnk`, or `.url` files straight from File Explorer or the Desktop onto the launcher panel.
 - **Automatic Metadata & High-DPI Icons**: Resolves `.lnk` target paths, arguments, working directories, friendly names, and extracts `96×96` alpha-blended icons cached locally as PNGs.
+- **Catchy Modern System Icons & Icon Customization**: Automatically replaces flat monochrome Windows UWP/System tiles (**Settings**, **Calculator**, **Calendar**, **Camera**, **Clock**, **Photos**, **Mail**, **Weather**, **Microsoft Store**, **Voice Recorder**, **Snip & Sketch**) with glossy `96×96` modern squircle icons, and lets you customize any app's icon via right-click → **Icon** (`Choose Image or Icon File...`, `Modern System Icons`, or `Reset to Default Icon`).
 - **Grid Organization**:
   - Drag and drop tiles to reorder.
   - Organize apps into optional custom categories/groups (filter pills hide automatically when unused).
@@ -172,6 +173,7 @@ Orbit/
 │   │   ├── IconAssetService.cs         # Programmatic tray, web, and fallback icons
 │   │   ├── SingleInstanceService.cs    # Mutex + NamedPipe single-instance guard
 │   │   ├── StartupService.cs           # HKCU Run startup toggle
+│   │   ├── SystemAppIconService.cs     # Modern 96x96 vector icons for UWP/System apps & custom images
 │   │   └── WindowPositioningService.cs # Multi-monitor clamping & panel placement engine
 │   └── Views/
 │       ├── FloatingOrbWindow.xaml(.cs) # Always-on-top circular floating icon
@@ -211,7 +213,8 @@ Verified test coverage includes:
 - **`ShellLink_ResolveExeAndIcon`** — Friendly executable name resolution and `96×96` icon extraction.
 - **`ShellLink_ResolveRealLnkShortcutAndIcon`** — COM `IShellLinkW` parsing of target path, arguments, working directory, and icon.
 - **`ShellLink_ResolveUrlAndWebShortcut`** — `.url` parsing and `http://`/`https://` web URL validation.
-- **`ShellAppsFolder_EnumerateAndValidateUserApps`** — Live `FOLDERID_AppsFolder` enumeration, icon extraction, and uninstalled app detection.
+- **`ShellAppsFolder_EnumerateAndValidateUserApps`** — Live `FOLDERID_AppsFolder` enumeration, icon extraction, `shell:AppsFolder` target resolution for elevation, and uninstalled app detection.
+- **`SystemIcons_ModernPresetsAndCustomImage`** — `96×96` modern system preset rendering and custom PNG/image icon loading.
 - **`Persistence_RoundTripJsonAndCachedIcons`** — Atomic JSON save/load, position persistence, and PNG icon cache round-tripping.
 - **`AppLauncher_MissingAndBrokenShortcutHandling`** — Graceful detection and failure handling for deleted targets.
 - **`StartupService_ToggleSafety`** — Safe registry read checks.

@@ -360,7 +360,8 @@ namespace OrbitLauncher.Views
                 for (int i = 0; i < items.Count; i++)
                 {
                     InstalledAppPickItem item = items[i];
-                    BitmapSource bmp = ShellLinkResolver.ExtractIcon(item.ShellPath, string.Empty, 48);
+                    BitmapSource modern = SystemAppIconService.TryCreateModernIcon(item.ShellPath, item.Name);
+                    BitmapSource bmp = modern ?? ShellLinkResolver.ExtractIcon(item.ShellPath, string.Empty, 48);
                     if (bmp != null)
                     {
                         InstalledAppPickItem captured = item;
@@ -432,7 +433,14 @@ namespace OrbitLauncher.Views
             }
 
             BitmapSource icon = customIcon;
-            if (icon == null)
+            string iconSource = string.Empty;
+            BitmapSource modern = SystemAppIconService.TryCreateModernIcon(sourcePath, displayName);
+            if (modern != null)
+            {
+                icon = modern;
+                iconSource = "modern-system";
+            }
+            else if (icon == null)
             {
                 if (ShellLinkResolver.IsWebUrl(sourcePath))
                 {
@@ -452,6 +460,7 @@ namespace OrbitLauncher.Views
                 Arguments = string.Empty,
                 WorkingDirectory = string.Empty,
                 Category = defaultCategory,
+                IconSource = iconSource,
                 Order = _config.Apps.Count
             };
 
@@ -505,7 +514,14 @@ namespace OrbitLauncher.Views
                         Order = _config.Apps.Count
                     };
 
-                    if (info.Icon != null)
+                    BitmapSource modern = SystemAppIconService.TryCreateModernIcon(info.SourcePath, info.DisplayName);
+                    if (modern != null)
+                    {
+                        entry.IconFileName = _store.SaveIcon(entry.Id, modern);
+                        entry.IconImage = modern;
+                        entry.IconSource = "modern-system";
+                    }
+                    else if (info.Icon != null)
                     {
                         entry.IconFileName = _store.SaveIcon(entry.Id, info.Icon);
                         entry.IconImage = info.Icon;
@@ -541,9 +557,28 @@ namespace OrbitLauncher.Views
 
         private void RefreshAllEntriesState()
         {
+            bool upgradedAny = false;
             for (int i = 0; i < _config.Apps.Count; i++)
             {
                 AppEntry entry = _config.Apps[i];
+
+                // Auto-upgrade monochrome UWP/System tiles (Settings, Calculator, Calendar, Camera, etc.)
+                // to catchy modern icons unless user explicitly chose a custom or native icon.
+                bool allowAutoModern = string.IsNullOrEmpty(entry.IconSource) ||
+                                       string.Equals(entry.IconSource, "auto", StringComparison.OrdinalIgnoreCase);
+
+                if (allowAutoModern)
+                {
+                    BitmapSource modern = SystemAppIconService.TryCreateModernIcon(entry.SourcePath, entry.Name);
+                    if (modern != null)
+                    {
+                        entry.IconFileName = _store.SaveIcon(entry.Id, modern);
+                        entry.IconImage = modern;
+                        entry.IconSource = "modern-system";
+                        upgradedAny = true;
+                    }
+                }
+
                 if (entry.IconImage == null)
                 {
                     BitmapSource cached = _store.LoadIcon(entry.IconFileName);
@@ -571,6 +606,11 @@ namespace OrbitLauncher.Views
                 }
 
                 AppLauncherService.ValidateAvailability(entry);
+            }
+
+            if (upgradedAny)
+            {
+                _store.Save(_config);
             }
         }
 
@@ -1727,6 +1767,53 @@ namespace OrbitLauncher.Views
                 {
                     PopulateCategorySubmenu(item, entry);
                 }
+                else if (string.Equals(item.Name, "ChangeIconMenu", StringComparison.Ordinal))
+                {
+                    PopulatePresetIconsSubmenu(item, entry);
+                }
+            }
+        }
+
+        private void PopulatePresetIconsSubmenu(MenuItem changeIconMenu, AppEntry entry)
+        {
+            MenuItem presetsMenu = null;
+            for (int i = 0; i < changeIconMenu.Items.Count; i++)
+            {
+                MenuItem sub = changeIconMenu.Items[i] as MenuItem;
+                if (sub != null && string.Equals(sub.Name, "PresetIconsMenu", StringComparison.Ordinal))
+                {
+                    presetsMenu = sub;
+                    break;
+                }
+            }
+
+            if (presetsMenu == null) return;
+            presetsMenu.Items.Clear();
+
+            string matchedKey = SystemAppIconService.MatchPresetKey(entry);
+            for (int i = 0; i < SystemAppIconService.BuiltInPresets.Length; i++)
+            {
+                KeyValuePair<string, string> preset = SystemAppIconService.BuiltInPresets[i];
+                string presetKey = preset.Key;
+                MenuItem pItem = new MenuItem
+                {
+                    Header = preset.Value,
+                    IsChecked = string.Equals(entry.IconSource, "preset:" + presetKey, StringComparison.OrdinalIgnoreCase)
+                        || (string.Equals(entry.IconSource, "modern-system", StringComparison.OrdinalIgnoreCase)
+                            && string.Equals(matchedKey, presetKey, StringComparison.OrdinalIgnoreCase))
+                };
+                pItem.Click += delegate
+                {
+                    BitmapSource bmp = SystemAppIconService.GetPresetIcon(presetKey);
+                    if (bmp != null)
+                    {
+                        entry.IconFileName = _store.SaveIcon(entry.Id, bmp);
+                        entry.IconImage = bmp;
+                        entry.IconSource = "preset:" + presetKey;
+                        _store.Save(_config);
+                    }
+                };
+                presetsMenu.Items.Add(pItem);
             }
         }
 
@@ -1798,6 +1885,80 @@ namespace OrbitLauncher.Views
                 entry.Name = renamed;
                 SaveConfigAndRefresh();
             }
+        }
+
+        private void TileChooseIconFile_Click(object sender, RoutedEventArgs e)
+        {
+            AppEntry entry = GetEntryFromMenuItem(sender);
+            if (entry == null) return;
+
+            _isModalOrDragActive = true;
+            try
+            {
+                OpenFileDialog dlg = new OpenFileDialog
+                {
+                    Title = string.Format("Choose Icon for {0}", entry.Name),
+                    Filter = "Images & Icons (*.png;*.ico;*.jpg;*.jpeg;*.bmp)|*.png;*.ico;*.jpg;*.jpeg;*.bmp|Apps & Shortcuts (*.exe;*.lnk)|*.exe;*.lnk|All files (*.*)|*.*",
+                    Multiselect = false,
+                    CheckFileExists = true,
+                    DereferenceLinks = false
+                };
+
+                if (dlg.ShowDialog(this) == true && !string.IsNullOrWhiteSpace(dlg.FileName))
+                {
+                    BitmapSource custom = SystemAppIconService.LoadCustomImageFile(dlg.FileName);
+                    if (custom != null)
+                    {
+                        entry.IconFileName = _store.SaveIcon(entry.Id, custom);
+                        entry.IconImage = custom;
+                        entry.IconSource = "custom";
+                        _store.Save(_config);
+                    }
+                    else
+                    {
+                        ShowMissingAlert(null, "Could not load an icon from the selected file.");
+                    }
+                }
+            }
+            finally
+            {
+                _isModalOrDragActive = false;
+                if (_isExpanded && IsVisible) Activate();
+            }
+        }
+
+        private void TileResetIcon_Click(object sender, RoutedEventArgs e)
+        {
+            AppEntry entry = GetEntryFromMenuItem(sender);
+            if (entry == null) return;
+
+            BitmapSource restored = null;
+            if (ShellLinkResolver.IsWebUrl(entry.TargetPath) || ShellLinkResolver.IsWebUrl(entry.SourcePath))
+            {
+                restored = IconAssetService.GetWebLinkIcon();
+            }
+            else
+            {
+                string lookupPath = ShellLinkResolver.IsShellAppPath(entry.SourcePath)
+                    ? entry.SourcePath
+                    : (!string.IsNullOrWhiteSpace(entry.SourcePath) && File.Exists(entry.SourcePath)
+                        ? entry.SourcePath
+                        : entry.TargetPath);
+                restored = ShellLinkResolver.ExtractIcon(lookupPath, entry.TargetPath, 96);
+            }
+
+            if (restored != null)
+            {
+                entry.IconFileName = _store.SaveIcon(entry.Id, restored);
+                entry.IconImage = restored;
+            }
+            else
+            {
+                entry.IconImage = IconAssetService.GetFallbackAppIcon();
+            }
+
+            entry.IconSource = "windows-native";
+            _store.Save(_config);
         }
 
         private void TileOpenLocation_Click(object sender, RoutedEventArgs e)

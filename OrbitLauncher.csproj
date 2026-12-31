@@ -81,6 +81,7 @@
     <Compile Include="src\Interop\ShellLinkResolver.cs" />
     <Compile Include="src\Services\ConfigStore.cs" />
     <Compile Include="src\Services\StartupService.cs" />
+    <Compile Include="src\Services\SystemAppIconService.cs" />
     <Compile Include="src\Services\AppLauncherService.cs" />
     <Compile Include="src\Services\WindowPositioningService.cs" />
     <Compile Include="src\Services\IconAssetService.cs" />

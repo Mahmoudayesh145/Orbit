@@ -28,6 +28,7 @@ namespace OrbitLauncher.Tests
             Run("ShellLink_ResolveRealLnkShortcutAndIcon", TestResolveRealLnk);
             Run("ShellLink_ResolveUrlAndWebShortcut", TestResolveUrlAndWeb);
             Run("ShellAppsFolder_EnumerateAndValidateUserApps", TestShellAppsEnumerationAndValidation);
+            Run("SystemIcons_ModernPresetsAndCustomImage", TestSystemModernIcons);
             Run("Persistence_RoundTripJsonAndCachedIcons", TestPersistenceRoundTrip);
             Run("AppLauncher_MissingAndBrokenShortcutHandling", TestMissingPathHandling);
             Run("StartupService_ToggleSafety", TestStartupToggleReadOnly);
@@ -259,6 +260,52 @@ namespace OrbitLauncher.Tests
             };
             Assert(!AppLauncherService.CanRunAsAdmin(urlEntry) && !AppLauncherService.CanOpenFileLocation(urlEntry),
                 "Web URL should not allow Run as Administrator or Open File Location.");
+        }
+
+        private static void TestSystemModernIcons()
+        {
+            string[] appIds = new string[]
+            {
+                "shell:AppsFolder\\windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel",
+                "shell:AppsFolder\\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App",
+                "shell:AppsFolder\\microsoft.windowscommunicationsapps_8wekyb3d8bbwe!microsoft.windowslive.calendar",
+                "shell:AppsFolder\\Microsoft.WindowsCamera_8wekyb3d8bbwe!App"
+            };
+            string[] names = new string[] { "Settings", "Calculator", "Calendar", "Camera" };
+
+            for (int i = 0; i < appIds.Length; i++)
+            {
+                BitmapSource bmp = SystemAppIconService.TryCreateModernIcon(appIds[i], names[i]);
+                Assert(bmp != null && bmp.PixelWidth == 96 && bmp.PixelHeight == 96,
+                    "Expected 96x96 modern icon for " + names[i]);
+            }
+
+            for (int i = 0; i < SystemAppIconService.BuiltInPresets.Length; i++)
+            {
+                string key = SystemAppIconService.BuiltInPresets[i].Key;
+                BitmapSource preset = SystemAppIconService.GetPresetIcon(key);
+                Assert(preset != null && preset.PixelWidth == 96 && preset.PixelHeight == 96,
+                    "Expected 96x96 preset icon for " + key);
+            }
+
+            string tempPng = Path.Combine(Path.GetTempPath(), "orbit_custom_icon_" + Guid.NewGuid().ToString("N") + ".png");
+            try
+            {
+                PngBitmapEncoder enc = new PngBitmapEncoder();
+                enc.Frames.Add(BitmapFrame.Create(SystemAppIconService.GetPresetIcon("camera")));
+                using (FileStream fs = File.Create(tempPng))
+                {
+                    enc.Save(fs);
+                }
+
+                BitmapSource loadedCustom = SystemAppIconService.LoadCustomImageFile(tempPng);
+                Assert(loadedCustom != null && loadedCustom.PixelWidth == 96 && loadedCustom.PixelHeight == 96,
+                    "Expected LoadCustomImageFile to produce a 96x96 icon.");
+            }
+            finally
+            {
+                try { File.Delete(tempPng); } catch { }
+            }
         }
 
         private static void TestPersistenceRoundTrip()

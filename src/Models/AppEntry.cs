@@ -19,6 +19,7 @@ namespace OrbitLauncher.Models
         private string _workingDirectory;
         private string _category;
         private string _iconFileName;
+        private string _iconSource;
         private int _order;
 
         private ImageSource _iconImage;
@@ -35,6 +36,7 @@ namespace OrbitLauncher.Models
             _workingDirectory = string.Empty;
             _category = string.Empty;
             _iconFileName = string.Empty;
+            _iconSource = string.Empty;
         }
 
         [DataMember(Order = 0)]
@@ -98,6 +100,13 @@ namespace OrbitLauncher.Models
         {
             get { return _order; }
             set { _order = value; OnPropertyChanged("Order"); }
+        }
+
+        [DataMember(Order = 9)]
+        public string IconSource
+        {
+            get { return _iconSource; }
+            set { _iconSource = value ?? string.Empty; OnPropertyChanged("IconSource"); }
         }
 
         [IgnoreDataMember]
