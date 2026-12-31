@@ -10,6 +10,7 @@
         ResizeMode="NoResize"
         ShowInTaskbar="False"
         Topmost="True"
+        WindowStartupLocation="Manual"
         KeyDown="Window_KeyDown"
         Deactivated="Window_Deactivated">
     <Window.Resources>
@@ -281,11 +282,9 @@
                                     <Border x:Name="TileBorder"
                                             Width="71"
                                             Margin="3"
-                                            Padding="6,10"
-                                            CornerRadius="12"
-                                            Background="{StaticResource CardSurfaceBrush}"
-                                            BorderBrush="Transparent"
-                                            BorderThickness="1.2"
+                                            CornerRadius="13"
+                                            BorderBrush="#1AFFFFFF"
+                                            BorderThickness="1"
                                             Cursor="Hand"
                                             AllowDrop="True"
                                             RenderTransformOrigin="0.5,0.5"
@@ -299,8 +298,17 @@
                                             DragLeave="Tile_DragLeave"
                                             DragOver="Tile_DragOver"
                                             Drop="Tile_Drop">
+                                        <Border.Background>
+                                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                                <GradientStop Color="#17FFFFFF" Offset="0" />
+                                                <GradientStop Color="#0BFFFFFF" Offset="1" />
+                                            </LinearGradientBrush>
+                                        </Border.Background>
                                         <Border.RenderTransform>
-                                            <ScaleTransform ScaleX="1" ScaleY="1" />
+                                            <TransformGroup>
+                                                <ScaleTransform ScaleX="1" ScaleY="1" />
+                                                <TranslateTransform X="0" Y="0" />
+                                            </TransformGroup>
                                         </Border.RenderTransform>
                                         <Border.ToolTip>
                                             <ToolTip>
@@ -329,33 +337,120 @@
                                         </Border.ContextMenu>
 
                                         <Grid>
-                                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                                                <Grid Width="36" Height="36" HorizontalAlignment="Center">
-                                                    <Image x:Name="AppIconImg"
-                                                           Source="{Binding IconImage}"
-                                                           Width="36"
-                                                           Height="36"
-                                                           Stretch="Uniform"
-                                                           RenderOptions.BitmapScalingMode="HighQuality" />
-                                                    <!-- Missing badge -->
-                                                    <Border Width="14"
-                                                            Height="14"
-                                                            CornerRadius="7"
-                                                            Background="{StaticResource WarningAmberBrush}"
-                                                            BorderBrush="#141720"
-                                                            BorderThickness="1.5"
-                                                            HorizontalAlignment="Right"
-                                                            VerticalAlignment="Top"
-                                                            Margin="0,-3,-3,0"
-                                                            Visibility="{Binding IsMissing, Converter={StaticResource BoolToVis}}">
-                                                        <TextBlock Text="!"
-                                                                   FontSize="9.5"
-                                                                   FontWeight="Bold"
-                                                                   Foreground="#141720"
-                                                                   HorizontalAlignment="Center"
-                                                                   VerticalAlignment="Center"
-                                                                   Margin="0,-1,0,0" />
-                                                    </Border>
+                                            <!-- Subtle top glass bevel highlight -->
+                                            <Border CornerRadius="12"
+                                                    Height="22"
+                                                    VerticalAlignment="Top"
+                                                    IsHitTestVisible="False">
+                                                <Border.Background>
+                                                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                                        <GradientStop Color="#14FFFFFF" Offset="0" />
+                                                        <GradientStop Color="#00FFFFFF" Offset="1" />
+                                                    </LinearGradientBrush>
+                                                </Border.Background>
+                                            </Border>
+
+                                            <!-- Luminous hover highlight & gradient rim -->
+                                            <Border x:Name="HoverGlowOverlay"
+                                                    CornerRadius="12"
+                                                    BorderThickness="1.75"
+                                                    Opacity="0"
+                                                    IsHitTestVisible="False">
+                                                <Border.Background>
+                                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                                        <GradientStop Color="#667C8CFF" Offset="0" />
+                                                        <GradientStop Color="#445CE1E6" Offset="1" />
+                                                    </LinearGradientBrush>
+                                                </Border.Background>
+                                                <Border.BorderBrush>
+                                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                                        <GradientStop Color="#FF9AA8FF" Offset="0" />
+                                                        <GradientStop Color="#FF66ECEF" Offset="1" />
+                                                    </LinearGradientBrush>
+                                                </Border.BorderBrush>
+                                            </Border>
+
+                                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Margin="6,10">
+                                                <Grid Width="38" Height="38" HorizontalAlignment="Center">
+                                                    <!-- Soft radial glow behind icon on hover -->
+                                                    <Ellipse x:Name="AmbientIconAura"
+                                                             Width="64"
+                                                             Height="64"
+                                                             Margin="-13"
+                                                             Opacity="0"
+                                                             IsHitTestVisible="False"
+                                                             RenderTransformOrigin="0.5,0.5">
+                                                        <Ellipse.RenderTransform>
+                                                            <ScaleTransform ScaleX="0.65" ScaleY="0.65" />
+                                                        </Ellipse.RenderTransform>
+                                                        <Ellipse.Fill>
+                                                            <RadialGradientBrush>
+                                                                <GradientStop Color="#CC7C8CFF" Offset="0" />
+                                                                <GradientStop Color="#665CE1E6" Offset="0.52" />
+                                                                <GradientStop Color="#005CE1E6" Offset="1" />
+                                                            </RadialGradientBrush>
+                                                        </Ellipse.Fill>
+                                                    </Ellipse>
+
+                                                    <!-- Click / launch pulse ring -->
+                                                    <Ellipse x:Name="LaunchRipple"
+                                                             Width="46"
+                                                             Height="46"
+                                                             Margin="-4"
+                                                             Opacity="0"
+                                                             StrokeThickness="2.5"
+                                                             IsHitTestVisible="False"
+                                                             RenderTransformOrigin="0.5,0.5">
+                                                        <Ellipse.RenderTransform>
+                                                            <ScaleTransform ScaleX="0.7" ScaleY="0.7" />
+                                                        </Ellipse.RenderTransform>
+                                                        <Ellipse.Stroke>
+                                                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                                                <GradientStop Color="#EE8B9BFF" Offset="0" />
+                                                                <GradientStop Color="#EE5CE1E6" Offset="1" />
+                                                            </LinearGradientBrush>
+                                                        </Ellipse.Stroke>
+                                                    </Ellipse>
+
+                                                    <!-- Animated icon container -->
+                                                    <Grid x:Name="IconHolder"
+                                                          Width="36"
+                                                          Height="36"
+                                                          HorizontalAlignment="Center"
+                                                          VerticalAlignment="Center"
+                                                          RenderTransformOrigin="0.5,0.5">
+                                                        <Grid.RenderTransform>
+                                                            <TransformGroup>
+                                                                <ScaleTransform ScaleX="1" ScaleY="1" />
+                                                                <TranslateTransform X="0" Y="0" />
+                                                            </TransformGroup>
+                                                        </Grid.RenderTransform>
+                                                        <Image x:Name="AppIconImg"
+                                                               Source="{Binding IconImage}"
+                                                               Width="36"
+                                                               Height="36"
+                                                               Stretch="Uniform"
+                                                               RenderOptions.BitmapScalingMode="HighQuality" />
+                                                        <!-- Missing badge -->
+                                                        <Border Width="14"
+                                                                Height="14"
+                                                                CornerRadius="7"
+                                                                Background="{StaticResource WarningAmberBrush}"
+                                                                BorderBrush="#141720"
+                                                                BorderThickness="1.5"
+                                                                HorizontalAlignment="Right"
+                                                                VerticalAlignment="Top"
+                                                                Margin="0,-3,-3,0"
+                                                                Visibility="{Binding IsMissing, Converter={StaticResource BoolToVis}}">
+                                                            <TextBlock Text="!"
+                                                                       FontSize="9.5"
+                                                                       FontWeight="Bold"
+                                                                       Foreground="#141720"
+                                                                       HorizontalAlignment="Center"
+                                                                       VerticalAlignment="Center"
+                                                                       Margin="0,-1,0,0" />
+                                                        </Border>
+                                                    </Grid>
                                                 </Grid>
                                                 <TextBlock x:Name="AppLabelText"
                                                            Text="{Binding Name}"
@@ -364,7 +459,7 @@
                                                            FontSize="10.5"
                                                            TextAlignment="Center"
                                                            TextTrimming="CharacterEllipsis"
-                                                           MaxWidth="60"
+                                                           MaxWidth="58"
                                                            Margin="0,6,0,0"
                                                            Visibility="{Binding DataContext.ShowLabels, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
                                             </StackPanel>
@@ -374,9 +469,6 @@
                                         <DataTrigger Binding="{Binding IsMissing}" Value="True">
                                             <Setter TargetName="AppIconImg" Property="Opacity" Value="0.45" />
                                         </DataTrigger>
-                                        <Trigger SourceName="TileBorder" Property="IsMouseOver" Value="True">
-                                            <Setter TargetName="TileBorder" Property="Background" Value="{StaticResource CardHoverBrush}" />
-                                        </Trigger>
                                     </DataTemplate.Triggers>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
@@ -701,14 +793,40 @@
                 </Grid>
 
                 <!-- Subtle Single-Line Hover / Hint Footer -->
-                <TextBlock x:Name="FooterHintText"
-                           Grid.Row="4"
-                           Text="Click icon to launch • Drag to reorder"
-                           Foreground="{StaticResource TextSecondaryBrush}"
-                           FontFamily="Segoe UI"
-                           FontSize="11"
-                           TextTrimming="CharacterEllipsis"
-                           Margin="2,8,2,0" />
+                <StackPanel x:Name="FooterContainer"
+                            Grid.Row="4"
+                            Orientation="Horizontal"
+                            Margin="2,8,2,0">
+                    <Ellipse x:Name="FooterDot"
+                             Width="6"
+                             Height="6"
+                             Margin="0,1,6,0"
+                             Opacity="0"
+                             VerticalAlignment="Center"
+                             RenderTransformOrigin="0.5,0.5">
+                        <Ellipse.RenderTransform>
+                            <ScaleTransform x:Name="FooterDotScale" ScaleX="0.5" ScaleY="0.5" />
+                        </Ellipse.RenderTransform>
+                        <Ellipse.Fill>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                <GradientStop Color="#8B9BFF" Offset="0" />
+                                <GradientStop Color="#5CE1E6" Offset="1" />
+                            </LinearGradientBrush>
+                        </Ellipse.Fill>
+                    </Ellipse>
+                    <TextBlock x:Name="FooterHintText"
+                               Text="Click icon to launch • Drag to reorder"
+                               Foreground="{StaticResource TextSecondaryBrush}"
+                               FontFamily="Segoe UI"
+                               FontSize="11"
+                               TextTrimming="CharacterEllipsis"
+                               MaxWidth="296"
+                               RenderTransformOrigin="0,0.5">
+                        <TextBlock.RenderTransform>
+                            <TranslateTransform x:Name="FooterHintTranslate" X="-12" />
+                        </TextBlock.RenderTransform>
+                    </TextBlock>
+                </StackPanel>
             </Grid>
         </Border>
     </Grid>

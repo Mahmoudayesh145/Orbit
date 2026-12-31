@@ -55,6 +55,7 @@ namespace OrbitLauncher.Views
 
         private AppEntry _alertMissingEntry;
         private AppEntry _contextMenuTargetEntry;
+        private Border _contextMenuTargetBorder;
         private PixelRect _lastOrbVisualRectPx;
         private IntPtr _mouseHookHandle = IntPtr.Zero;
         private NativeMethods.LowLevelMouseProc _mouseHookDelegate;
@@ -111,10 +112,15 @@ namespace OrbitLauncher.Views
 
             PanelCard.RenderTransformOrigin = new Point(placement.TransformOriginX, placement.TransformOriginY);
             PanelCard.Opacity = 0.0;
-            PanelScale.ScaleX = 0.88;
-            PanelScale.ScaleY = 0.88;
+            PanelScale.ScaleX = 0.86;
+            PanelScale.ScaleY = 0.86;
             PanelTranslate.X = placement.SlideOffsetXPx;
             PanelTranslate.Y = placement.SlideOffsetYPx;
+
+            double preScale = placement.MonitorScaleFactor > 0 ? placement.MonitorScaleFactor : 1.0;
+            double preMarginPx = CardShadowMarginDip * preScale;
+            Left = (placement.VisualLeftPx - preMarginPx) / preScale;
+            Top = (placement.VisualTopPx - preMarginPx) / preScale;
 
             if (!IsVisible)
             {
@@ -132,14 +138,16 @@ namespace OrbitLauncher.Views
             }
 
             CubicEase easeOut = new CubicEase { EasingMode = EasingMode.EaseOut };
-            TimeSpan dur = TimeSpan.FromMilliseconds(200);
+            BackEase springEase = new BackEase { Amplitude = 0.22, EasingMode = EasingMode.EaseOut };
+            TimeSpan dur = TimeSpan.FromMilliseconds(220);
 
-            PanelCard.BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, dur) { EasingFunction = easeOut });
-            PanelScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.0, dur) { EasingFunction = easeOut });
-            PanelScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.0, dur) { EasingFunction = easeOut });
+            PanelCard.BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(190)) { EasingFunction = easeOut });
+            PanelScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.0, dur) { EasingFunction = springEase });
+            PanelScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.0, dur) { EasingFunction = springEase });
             PanelTranslate.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(0.0, dur) { EasingFunction = easeOut });
             PanelTranslate.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0.0, dur) { EasingFunction = easeOut });
 
+            PlayTilesEntranceAnimation();
             InstallOutsideClickHook();
             NotifyExpandedChanged(true);
         }
@@ -165,6 +173,8 @@ namespace OrbitLauncher.Views
             int winLeftPx = placement.VisualLeftPx - marginPx;
             int winTopPx = placement.VisualTopPx - marginPx;
 
+            Left = winLeftPx / scale;
+            Top = winTopPx / scale;
             WindowPositioningService.PositionWindowPhysical(this, winLeftPx, winTopPx, true);
 
             double postScale = WindowPositioningService.GetWindowScaleFactor(this);
@@ -194,6 +204,11 @@ namespace OrbitLauncher.Views
 
         public void Collapse(bool immediate)
         {
+            CollapseWithDelay(immediate, 0);
+        }
+
+        private void CollapseWithDelay(bool immediate, int delayMs)
+        {
             UninstallOutsideClickHook();
 
             if (!_isExpanded && !IsVisible) return;
@@ -212,9 +227,14 @@ namespace OrbitLauncher.Views
             _isAnimatingOut = true;
 
             CubicEase easeIn = new CubicEase { EasingMode = EasingMode.EaseIn };
-            TimeSpan dur = TimeSpan.FromMilliseconds(145);
+            TimeSpan dur = TimeSpan.FromMilliseconds(155);
+            TimeSpan begin = TimeSpan.FromMilliseconds(Math.Max(0, delayMs));
 
-            DoubleAnimation fadeOut = new DoubleAnimation(0.0, dur) { EasingFunction = easeIn };
+            DoubleAnimation fadeOut = new DoubleAnimation(0.0, dur)
+            {
+                BeginTime = begin,
+                EasingFunction = easeIn
+            };
             fadeOut.Completed += delegate
             {
                 if (!_isExpanded)
@@ -225,8 +245,8 @@ namespace OrbitLauncher.Views
             };
 
             PanelCard.BeginAnimation(OpacityProperty, fadeOut);
-            PanelScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.90, dur) { EasingFunction = easeIn });
-            PanelScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.90, dur) { EasingFunction = easeIn });
+            PanelScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.90, dur) { BeginTime = begin, EasingFunction = easeIn });
+            PanelScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.90, dur) { BeginTime = begin, EasingFunction = easeIn });
         }
 
         public void OpenAddApplicationDialog(PixelRect orbVisualRectPx)
@@ -603,6 +623,7 @@ namespace OrbitLauncher.Views
                 _store.Save(_config);
                 RebuildCategoryBar();
                 ApplyCategoryFilter();
+                PlayTilesEntranceAnimation();
                 RepositionNearLastOrbIfExpanded();
             };
             CategoryBar.Children.Add(allBtn);
@@ -624,6 +645,7 @@ namespace OrbitLauncher.Views
                     _store.Save(_config);
                     RebuildCategoryBar();
                     ApplyCategoryFilter();
+                    PlayTilesEntranceAnimation();
                     RepositionNearLastOrbIfExpanded();
                 };
 
@@ -703,7 +725,7 @@ namespace OrbitLauncher.Views
                 AppsScrollViewer.Visibility = Visibility.Collapsed;
                 EmptyStateBox.Visibility = Visibility.Collapsed;
                 CategoryBar.Visibility = Visibility.Collapsed;
-                FooterHintText.Text = "Click + Add to pin apps, or browse files / URLs";
+                AnimateFooterHint(false, "Click + Add to pin apps, or browse files / URLs");
             }
             else if (_isSettingsOpen)
             {
@@ -717,7 +739,7 @@ namespace OrbitLauncher.Views
                 AutostartCheck.IsChecked = StartupService.IsEnabled();
                 ShowLabelsCheck.IsChecked = _config.ShowAppLabels;
                 CollapseLaunchCheck.IsChecked = _config.CollapseOnLaunch;
-                FooterHintText.Text = "OrbitLauncher • Background desktop launcher";
+                AnimateFooterHint(false, "OrbitLauncher • Background desktop launcher");
             }
             else
             {
@@ -726,7 +748,8 @@ namespace OrbitLauncher.Views
                 SettingsPanel.Visibility = Visibility.Collapsed;
                 RebuildCategoryBar();
                 UpdateEmptyStateUi();
-                FooterHintText.Text = "Click icon to launch • Drag to reorder";
+                AnimateFooterHint(false, "Click icon to launch • Drag to reorder");
+                PlayTilesEntranceAnimation();
             }
         }
 
@@ -902,16 +925,20 @@ namespace OrbitLauncher.Views
             SaveConfigAndRefresh();
         }
 
-        private void LaunchAppEntry(AppEntry entry, bool runAsAdmin)
+        private void LaunchAppEntry(AppEntry entry, bool runAsAdmin, Border tileBorder)
         {
             if (entry == null) return;
             LaunchOutcome outcome = AppLauncherService.Launch(entry, runAsAdmin);
             if (outcome.Success)
             {
                 HideAlert();
+                if (tileBorder != null)
+                {
+                    PlayTileLaunchPulse(tileBorder);
+                }
                 if (_config.CollapseOnLaunch)
                 {
-                    Collapse(false);
+                    CollapseWithDelay(false, tileBorder != null ? 95 : 0);
                 }
             }
             else if (!outcome.Cancelled)
@@ -1189,6 +1216,259 @@ namespace OrbitLauncher.Views
 
         #region Tile Hover, Launch, Reorder & Explorer Drop
 
+        private static T FindNamedChild<T>(DependencyObject root, string name) where T : FrameworkElement
+        {
+            if (root == null) return null;
+            int count = VisualTreeHelper.GetChildrenCount(root);
+            for (int i = 0; i < count; i++)
+            {
+                DependencyObject child = VisualTreeHelper.GetChild(root, i);
+                T typed = child as T;
+                if (typed != null && string.Equals(typed.Name, name, StringComparison.Ordinal))
+                {
+                    return typed;
+                }
+                T nested = FindNamedChild<T>(child, name);
+                if (nested != null) return nested;
+            }
+            return null;
+        }
+
+        private static void EnsureMutableTransformPair(FrameworkElement element, out ScaleTransform scale, out TranslateTransform translate)
+        {
+            scale = null;
+            translate = null;
+            if (element == null) return;
+
+            TransformGroup grp = element.RenderTransform as TransformGroup;
+            if (grp != null && !grp.IsFrozen && grp.Children.Count >= 2)
+            {
+                scale = grp.Children[0] as ScaleTransform;
+                translate = grp.Children[1] as TranslateTransform;
+                if (scale != null && !scale.IsFrozen && translate != null && !translate.IsFrozen)
+                {
+                    return;
+                }
+            }
+
+            scale = new ScaleTransform(1.0, 1.0);
+            translate = new TranslateTransform(0.0, 0.0);
+            TransformGroup fresh = new TransformGroup();
+            fresh.Children.Add(scale);
+            fresh.Children.Add(translate);
+            element.RenderTransform = fresh;
+        }
+
+        private static ScaleTransform EnsureMutableScaleTransform(FrameworkElement element, double defaultScale)
+        {
+            if (element == null) return null;
+            ScaleTransform st = element.RenderTransform as ScaleTransform;
+            if (st != null && !st.IsFrozen)
+            {
+                return st;
+            }
+
+            st = new ScaleTransform(defaultScale, defaultScale);
+            element.RenderTransform = st;
+            return st;
+        }
+
+        private void PlayTilesEntranceAnimation()
+        {
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                if (!_isExpanded || _isAddModeOpen || _isSettingsOpen) return;
+
+                AppsItemsControl.UpdateLayout();
+                CubicEase easeOut = new CubicEase { EasingMode = EasingMode.EaseOut };
+                BackEase springEase = new BackEase { Amplitude = 0.22, EasingMode = EasingMode.EaseOut };
+                TimeSpan dur = TimeSpan.FromMilliseconds(220);
+
+                for (int i = 0; i < _visibleApps.Count; i++)
+                {
+                    DependencyObject container = AppsItemsControl.ItemContainerGenerator.ContainerFromIndex(i);
+                    Border bd = FindNamedChild<Border>(container, "TileBorder");
+                    if (bd == null) continue;
+
+                    ScaleTransform tileScale;
+                    TranslateTransform tileTranslate;
+                    EnsureMutableTransformPair(bd, out tileScale, out tileTranslate);
+
+                    TimeSpan delay = TimeSpan.FromMilliseconds(Math.Min(i * 18, 180));
+                    bd.Opacity = 0.0;
+                    DoubleAnimation fade = new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(180))
+                    {
+                        BeginTime = delay,
+                        EasingFunction = easeOut
+                    };
+                    bd.BeginAnimation(OpacityProperty, fade);
+
+                    if (tileScale != null)
+                    {
+                        tileScale.ScaleX = 0.84;
+                        tileScale.ScaleY = 0.84;
+                        tileScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.84, 1.0, dur) { BeginTime = delay, EasingFunction = springEase });
+                        tileScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.84, 1.0, dur) { BeginTime = delay, EasingFunction = springEase });
+                    }
+
+                    if (tileTranslate != null)
+                    {
+                        tileTranslate.Y = 10.0;
+                        tileTranslate.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(10.0, 0.0, dur) { BeginTime = delay, EasingFunction = easeOut });
+                    }
+                }
+            }), System.Windows.Threading.DispatcherPriority.Loaded);
+        }
+
+        private void AnimateFooterHint(bool active, string text)
+        {
+            FooterHintText.Text = text;
+            CubicEase easeOut = new CubicEase { EasingMode = EasingMode.EaseOut };
+            TimeSpan dur = TimeSpan.FromMilliseconds(160);
+
+            FooterDot.BeginAnimation(OpacityProperty, new DoubleAnimation(active ? 1.0 : 0.0, dur) { EasingFunction = easeOut });
+            FooterDotScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(active ? 1.0 : 0.5, dur) { EasingFunction = easeOut });
+            FooterDotScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(active ? 1.0 : 0.5, dur) { EasingFunction = easeOut });
+            FooterHintTranslate.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(active ? 0.0 : -12.0, dur) { EasingFunction = easeOut });
+            FooterHintText.Foreground = (Brush)FindResource(active ? "TextPrimaryBrush" : "TextSecondaryBrush");
+        }
+
+        private void AnimateTileHover(Border bd, bool hovered)
+        {
+            if (bd == null) return;
+
+            CubicEase easeOut = new CubicEase { EasingMode = EasingMode.EaseOut };
+            BackEase springEase = new BackEase { Amplitude = 0.42, EasingMode = EasingMode.EaseOut };
+            TimeSpan dur = TimeSpan.FromMilliseconds(hovered ? 200 : 165);
+
+            ScaleTransform tileScale;
+            TranslateTransform tileTranslate;
+            EnsureMutableTransformPair(bd, out tileScale, out tileTranslate);
+
+            if (tileScale != null)
+            {
+                IEasingFunction scaleEase = hovered ? (IEasingFunction)springEase : easeOut;
+                tileScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(hovered ? 1.07 : 1.0, dur) { EasingFunction = scaleEase });
+                tileScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(hovered ? 1.07 : 1.0, dur) { EasingFunction = scaleEase });
+            }
+
+            if (tileTranslate != null)
+            {
+                tileTranslate.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(hovered ? -2.5 : 0.0, dur) { EasingFunction = easeOut });
+            }
+
+            Border glowOverlay = FindNamedChild<Border>(bd, "HoverGlowOverlay");
+            if (glowOverlay != null)
+            {
+                glowOverlay.BeginAnimation(OpacityProperty, new DoubleAnimation(hovered ? 1.0 : 0.0, TimeSpan.FromMilliseconds(150)) { EasingFunction = easeOut });
+            }
+
+            System.Windows.Shapes.Ellipse aura = FindNamedChild<System.Windows.Shapes.Ellipse>(bd, "AmbientIconAura");
+            if (aura != null)
+            {
+                aura.BeginAnimation(OpacityProperty, new DoubleAnimation(hovered ? 1.0 : 0.0, dur) { EasingFunction = easeOut });
+                ScaleTransform auraScale = EnsureMutableScaleTransform(aura, 0.65);
+                if (auraScale != null)
+                {
+                    auraScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(hovered ? 1.15 : 0.65, dur) { EasingFunction = easeOut });
+                    auraScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(hovered ? 1.15 : 0.65, dur) { EasingFunction = easeOut });
+                }
+            }
+
+            Grid iconHolder = FindNamedChild<Grid>(bd, "IconHolder");
+            ScaleTransform iconScale;
+            TranslateTransform iconTranslate;
+            EnsureMutableTransformPair(iconHolder, out iconScale, out iconTranslate);
+
+            if (iconScale != null)
+            {
+                IEasingFunction iconEase = hovered ? (IEasingFunction)springEase : easeOut;
+                iconScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(hovered ? 1.20 : 1.0, dur) { EasingFunction = iconEase });
+                iconScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(hovered ? 1.20 : 1.0, dur) { EasingFunction = iconEase });
+            }
+
+            if (iconTranslate != null)
+            {
+                iconTranslate.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(hovered ? -3.0 : 0.0, dur) { EasingFunction = easeOut });
+            }
+        }
+
+        private void PlayTilePress(Border bd)
+        {
+            if (bd == null) return;
+            CubicEase easeOut = new CubicEase { EasingMode = EasingMode.EaseOut };
+            TimeSpan dur = TimeSpan.FromMilliseconds(75);
+
+            ScaleTransform tileScale;
+            TranslateTransform tileTranslate;
+            EnsureMutableTransformPair(bd, out tileScale, out tileTranslate);
+            if (tileScale != null)
+            {
+                tileScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.95, dur) { EasingFunction = easeOut });
+                tileScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.95, dur) { EasingFunction = easeOut });
+            }
+
+            Grid iconHolder = FindNamedChild<Grid>(bd, "IconHolder");
+            ScaleTransform iconScale;
+            TranslateTransform iconTranslate;
+            EnsureMutableTransformPair(iconHolder, out iconScale, out iconTranslate);
+            if (iconScale != null)
+            {
+                iconScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.90, dur) { EasingFunction = easeOut });
+                iconScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.90, dur) { EasingFunction = easeOut });
+            }
+        }
+
+        private void PlayTileLaunchPulse(Border bd)
+        {
+            if (bd == null) return;
+
+            CubicEase easeOut = new CubicEase { EasingMode = EasingMode.EaseOut };
+            BackEase springEase = new BackEase { Amplitude = 0.5, EasingMode = EasingMode.EaseOut };
+
+            System.Windows.Shapes.Ellipse ripple = FindNamedChild<System.Windows.Shapes.Ellipse>(bd, "LaunchRipple");
+            if (ripple != null)
+            {
+                ripple.BeginAnimation(OpacityProperty, null);
+                ripple.Opacity = 0.95;
+                ripple.BeginAnimation(OpacityProperty, new DoubleAnimation(0.95, 0.0, TimeSpan.FromMilliseconds(260)) { EasingFunction = easeOut });
+
+                ScaleTransform rScale = EnsureMutableScaleTransform(ripple, 0.72);
+                if (rScale != null)
+                {
+                    rScale.ScaleX = 0.72;
+                    rScale.ScaleY = 0.72;
+                    rScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.72, 1.62, TimeSpan.FromMilliseconds(260)) { EasingFunction = easeOut });
+                    rScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.72, 1.62, TimeSpan.FromMilliseconds(260)) { EasingFunction = easeOut });
+                }
+            }
+
+            ScaleTransform tileScale;
+            TranslateTransform tileTranslate;
+            EnsureMutableTransformPair(bd, out tileScale, out tileTranslate);
+            if (tileScale != null)
+            {
+                DoubleAnimationUsingKeyFrames kfTile = new DoubleAnimationUsingKeyFrames();
+                kfTile.KeyFrames.Add(new EasingDoubleKeyFrame(1.10, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(80)), springEase));
+                kfTile.KeyFrames.Add(new EasingDoubleKeyFrame(bd.IsMouseOver ? 1.06 : 1.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(220)), easeOut));
+                tileScale.BeginAnimation(ScaleTransform.ScaleXProperty, kfTile);
+                tileScale.BeginAnimation(ScaleTransform.ScaleYProperty, kfTile);
+            }
+
+            Grid iconHolder = FindNamedChild<Grid>(bd, "IconHolder");
+            ScaleTransform iconScale;
+            TranslateTransform iconTranslate;
+            EnsureMutableTransformPair(iconHolder, out iconScale, out iconTranslate);
+            if (iconScale != null)
+            {
+                DoubleAnimationUsingKeyFrames kfIcon = new DoubleAnimationUsingKeyFrames();
+                kfIcon.KeyFrames.Add(new EasingDoubleKeyFrame(1.28, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(85)), springEase));
+                kfIcon.KeyFrames.Add(new EasingDoubleKeyFrame(bd.IsMouseOver ? 1.20 : 1.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(230)), easeOut));
+                iconScale.BeginAnimation(ScaleTransform.ScaleXProperty, kfIcon);
+                iconScale.BeginAnimation(ScaleTransform.ScaleYProperty, kfIcon);
+            }
+        }
+
         private void Tile_MouseEnter(object sender, MouseEventArgs e)
         {
             Border bd = sender as Border;
@@ -1196,45 +1476,35 @@ namespace OrbitLauncher.Views
             AppEntry entry = bd.DataContext as AppEntry;
             if (entry != null)
             {
+                string label;
                 if (entry.IsMissing)
                 {
-                    FooterHintText.Text = string.Format("{0} (Path missing)", entry.Name);
+                    label = string.Format("{0} (Path missing)", entry.Name);
                 }
                 else if (!string.IsNullOrWhiteSpace(entry.Category))
                 {
-                    FooterHintText.Text = string.Format("{0} • {1}", entry.Name, entry.Category);
+                    label = string.Format("{0} • {1}", entry.Name, entry.Category);
                 }
                 else
                 {
-                    FooterHintText.Text = entry.Name;
+                    label = entry.Name;
                 }
+                AnimateFooterHint(true, label);
             }
 
-            ScaleTransform scale = bd.RenderTransform as ScaleTransform;
-            if (scale != null)
-            {
-                CubicEase ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-                scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.05, TimeSpan.FromMilliseconds(110)) { EasingFunction = ease });
-                scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.05, TimeSpan.FromMilliseconds(110)) { EasingFunction = ease });
-            }
+            AnimateTileHover(bd, true);
         }
 
         private void Tile_MouseLeave(object sender, MouseEventArgs e)
         {
-            if (!_isSettingsOpen)
+            if (!_isSettingsOpen && !_isAddModeOpen)
             {
-                FooterHintText.Text = "Click icon to launch • Drag to reorder";
+                AnimateFooterHint(false, "Click icon to launch • Drag to reorder");
             }
 
             Border bd = sender as Border;
             if (bd == null) return;
-            ScaleTransform scale = bd.RenderTransform as ScaleTransform;
-            if (scale != null)
-            {
-                CubicEase ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-                scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(130)) { EasingFunction = ease });
-                scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(130)) { EasingFunction = ease });
-            }
+            AnimateTileHover(bd, false);
         }
 
         private void Tile_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -1246,6 +1516,8 @@ namespace OrbitLauncher.Views
             _dragSourceEntry = bd.DataContext as AppEntry;
             _dragSourceBorder = bd;
             _suppressNextTileClick = false;
+
+            PlayTilePress(bd);
         }
 
         private void Tile_PreviewMouseMove(object sender, MouseEventArgs e)
@@ -1286,18 +1558,19 @@ namespace OrbitLauncher.Views
             _dragSourceEntry = null;
             _dragSourceBorder = null;
 
+            Border bd = sender as Border;
             if (_suppressNextTileClick)
             {
                 _suppressNextTileClick = false;
+                if (bd != null) AnimateTileHover(bd, bd.IsMouseOver);
                 return;
             }
 
-            Border bd = sender as Border;
             if (bd == null) return;
             AppEntry entry = bd.DataContext as AppEntry;
             if (entry != null)
             {
-                LaunchAppEntry(entry, false);
+                LaunchAppEntry(entry, false, bd);
             }
         }
 
@@ -1317,6 +1590,7 @@ namespace OrbitLauncher.Views
                 if (bd != null && target != null && source != null && target != source)
                 {
                     bd.BorderBrush = (Brush)FindResource("AccentCyanBrush");
+                    AnimateTileHover(bd, true);
                 }
                 e.Effects = DragDropEffects.Move;
                 e.Handled = true;
@@ -1328,7 +1602,8 @@ namespace OrbitLauncher.Views
             Border bd = sender as Border;
             if (bd != null)
             {
-                bd.BorderBrush = Brushes.Transparent;
+                bd.BorderBrush = new SolidColorBrush(Color.FromArgb(26, 255, 255, 255));
+                AnimateTileHover(bd, false);
             }
         }
 
@@ -1346,7 +1621,8 @@ namespace OrbitLauncher.Views
             Border bd = sender as Border;
             if (bd != null)
             {
-                bd.BorderBrush = Brushes.Transparent;
+                bd.BorderBrush = new SolidColorBrush(Color.FromArgb(26, 255, 255, 255));
+                AnimateTileHover(bd, false);
             }
 
             if (!e.Data.GetDataPresent(DragFormatApp)) return;
@@ -1432,6 +1708,7 @@ namespace OrbitLauncher.Views
             AppEntry entry = bd != null ? bd.DataContext as AppEntry : null;
             if (entry == null) return;
             _contextMenuTargetEntry = entry;
+            _contextMenuTargetBorder = bd;
 
             for (int i = 0; i < cm.Items.Count; i++)
             {
@@ -1503,12 +1780,12 @@ namespace OrbitLauncher.Views
 
         private void TileLaunch_Click(object sender, RoutedEventArgs e)
         {
-            LaunchAppEntry(GetEntryFromMenuItem(sender), false);
+            LaunchAppEntry(GetEntryFromMenuItem(sender), false, _contextMenuTargetBorder);
         }
 
         private void TileRunAdmin_Click(object sender, RoutedEventArgs e)
         {
-            LaunchAppEntry(GetEntryFromMenuItem(sender), true);
+            LaunchAppEntry(GetEntryFromMenuItem(sender), true, _contextMenuTargetBorder);
         }
 
         private void TileRename_Click(object sender, RoutedEventArgs e)

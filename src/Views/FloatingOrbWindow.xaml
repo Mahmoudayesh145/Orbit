@@ -2,32 +2,71 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="OrbitLauncher"
-        Width="84"
-        Height="84"
+        Width="88"
+        Height="88"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="{x:Null}"
         ResizeMode="NoResize"
         ShowInTaskbar="False"
         ShowActivated="False"
+        WindowStartupLocation="Manual"
         Topmost="True">
     <Grid Background="{x:Null}">
-        <!-- Outer subtle ambient glow when expanded -->
-        <Ellipse x:Name="ActiveGlowRing"
-                 Width="58"
-                 Height="58"
+        <!-- Click pulse wave ring -->
+        <Ellipse x:Name="ClickPulseRing"
+                 Width="54"
+                 Height="54"
                  Opacity="0"
                  IsHitTestVisible="False"
-                 StrokeThickness="1.5">
+                 RenderTransformOrigin="0.5,0.5"
+                 StrokeThickness="2">
+            <Ellipse.RenderTransform>
+                <ScaleTransform x:Name="ClickPulseScale" ScaleX="1" ScaleY="1" />
+            </Ellipse.RenderTransform>
             <Ellipse.Stroke>
                 <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                    <GradientStop Color="#CC7C8CFF" Offset="0" />
+                    <GradientStop Color="#CC8B9BFF" Offset="0" />
                     <GradientStop Color="#CC5CE1E6" Offset="1" />
                 </LinearGradientBrush>
             </Ellipse.Stroke>
         </Ellipse>
 
-        <!-- Main circular floating orb (52x52 centered inside 84x84 for unclipped shadow) -->
+        <!-- Hover ambient aura -->
+        <Ellipse x:Name="HoverAuraRing"
+                 Width="68"
+                 Height="68"
+                 Opacity="0"
+                 IsHitTestVisible="False"
+                 RenderTransformOrigin="0.5,0.5">
+            <Ellipse.RenderTransform>
+                <ScaleTransform x:Name="HoverAuraScale" ScaleX="0.85" ScaleY="0.85" />
+            </Ellipse.RenderTransform>
+            <Ellipse.Fill>
+                <RadialGradientBrush>
+                    <GradientStop Color="#557C8CFF" Offset="0.45" />
+                    <GradientStop Color="#225CE1E6" Offset="0.72" />
+                    <GradientStop Color="#005CE1E6" Offset="1" />
+                </RadialGradientBrush>
+            </Ellipse.Fill>
+        </Ellipse>
+
+        <!-- Outer subtle accent ring when expanded -->
+        <Ellipse x:Name="ActiveGlowRing"
+                 Width="58"
+                 Height="58"
+                 Opacity="0"
+                 IsHitTestVisible="False"
+                 StrokeThickness="1.6">
+            <Ellipse.Stroke>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                    <GradientStop Color="#E08B9BFF" Offset="0" />
+                    <GradientStop Color="#E05CE1E6" Offset="1" />
+                </LinearGradientBrush>
+            </Ellipse.Stroke>
+        </Ellipse>
+
+        <!-- Main circular floating orb (52x52 centered inside 88x88 for unclipped shadow & pulse) -->
         <Border x:Name="OrbShell"
                 Width="52"
                 Height="52"
@@ -52,25 +91,35 @@
             </Border.Effect>
             <Border.Background>
                 <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                    <GradientStop Color="#F01F2433" Offset="0" />
-                    <GradientStop Color="#F212151E" Offset="1" />
+                    <GradientStop Color="#F222283A" Offset="0" />
+                    <GradientStop Color="#F512151E" Offset="1" />
                 </LinearGradientBrush>
             </Border.Background>
-            <Border.BorderThickness>1.2</Border.BorderThickness>
+            <Border.BorderThickness>1.25</Border.BorderThickness>
             <Border.BorderBrush>
                 <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                    <GradientStop x:Name="OrbRimTop" Color="#48FFFFFF" Offset="0" />
-                    <GradientStop x:Name="OrbRimBottom" Color="#18FFFFFF" Offset="1" />
+                    <GradientStop x:Name="OrbRimTop" Color="#55FFFFFF" Offset="0" />
+                    <GradientStop x:Name="OrbRimBottom" Color="#1EFFFFFF" Offset="1" />
                 </LinearGradientBrush>
             </Border.BorderBrush>
 
             <Grid>
                 <!-- Subtle specular inner sheen -->
-                <Ellipse Width="48" Height="48" IsHitTestVisible="False" Opacity="0.16">
+                <Ellipse Width="48" Height="48" IsHitTestVisible="False" Opacity="0.20">
                     <Ellipse.Fill>
                         <RadialGradientBrush GradientOrigin="0.3,0.2" Center="0.3,0.2" RadiusX="0.7" RadiusY="0.7">
                             <GradientStop Color="#FFFFFFFF" Offset="0" />
                             <GradientStop Color="#00FFFFFF" Offset="1" />
+                        </RadialGradientBrush>
+                    </Ellipse.Fill>
+                </Ellipse>
+
+                <!-- Hover inner accent glow -->
+                <Ellipse x:Name="OrbHoverInnerGlow" Width="46" Height="46" IsHitTestVisible="False" Opacity="0">
+                    <Ellipse.Fill>
+                        <RadialGradientBrush>
+                            <GradientStop Color="#447C8CFF" Offset="0" />
+                            <GradientStop Color="#005CE1E6" Offset="1" />
                         </RadialGradientBrush>
                     </Ellipse.Fill>
                 </Ellipse>
@@ -82,11 +131,14 @@
                       RenderTransformOrigin="0.5,0.5"
                       IsHitTestVisible="False">
                     <Grid.RenderTransform>
-                        <RotateTransform x:Name="GlyphRotate" Angle="0" />
+                        <TransformGroup>
+                            <ScaleTransform x:Name="GlyphScale" ScaleX="1" ScaleY="1" />
+                            <RotateTransform x:Name="GlyphRotate" Angle="0" />
+                        </TransformGroup>
                     </Grid.RenderTransform>
-                    <Border Width="6.5" Height="6.5" CornerRadius="2.2" HorizontalAlignment="Left" VerticalAlignment="Top" Background="#EBF0F6FF" />
-                    <Border Width="6.5" Height="6.5" CornerRadius="2.2" HorizontalAlignment="Right" VerticalAlignment="Top" Background="#EBF0F6FF" />
-                    <Border Width="6.5" Height="6.5" CornerRadius="2.2" HorizontalAlignment="Left" VerticalAlignment="Bottom" Background="#EBF0F6FF" />
+                    <Border Width="6.5" Height="6.5" CornerRadius="2.2" HorizontalAlignment="Left" VerticalAlignment="Top" Background="#F0F4FBFF" />
+                    <Border Width="6.5" Height="6.5" CornerRadius="2.2" HorizontalAlignment="Right" VerticalAlignment="Top" Background="#F0F4FBFF" />
+                    <Border Width="6.5" Height="6.5" CornerRadius="2.2" HorizontalAlignment="Left" VerticalAlignment="Bottom" Background="#F0F4FBFF" />
                     <Border Width="6.5" Height="6.5" CornerRadius="3.25" HorizontalAlignment="Right" VerticalAlignment="Bottom">
                         <Border.Background>
                             <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">

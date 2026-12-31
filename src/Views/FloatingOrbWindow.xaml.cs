@@ -16,7 +16,7 @@ namespace OrbitLauncher.Views
     /// </summary>
     public partial class FloatingOrbWindow : Window
     {
-        public const double WindowDipSize = 84.0;
+        public const double WindowDipSize = 88.0;
         public const double OrbVisualDipSize = 52.0;
         private const double DragThresholdPx = 5.0;
 
@@ -58,7 +58,6 @@ namespace OrbitLauncher.Views
                 source.AddHook(WndProc);
             }
 
-            // Apply initial physical position once HWND exists.
             ApplyPhysicalCenter(_centerXPx, _centerYPx);
         }
 
@@ -66,15 +65,12 @@ namespace OrbitLauncher.Views
         {
             if (msg == NativeMethods.WM_MOUSEACTIVATE)
             {
-                // Keep the orb completely non-activating so dragging/clicking never steals focus
-                // from the user's current foreground app or causes premature panel deactivation.
                 handled = true;
                 return new IntPtr(NativeMethods.MA_NOACTIVATE);
             }
 
             if (msg == NativeMethods.WM_DPICHANGED)
             {
-                // Keep visual center locked when crossing mixed-DPI monitor boundaries.
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
                     ApplyPhysicalCenter(_centerXPx, _centerYPx);
@@ -135,18 +131,42 @@ namespace OrbitLauncher.Views
             DoubleAnimation ringAnim = new DoubleAnimation
             {
                 To = expanded ? 1.0 : 0.0,
-                Duration = TimeSpan.FromMilliseconds(180),
+                Duration = TimeSpan.FromMilliseconds(200),
                 EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
             };
             ActiveGlowRing.BeginAnimation(OpacityProperty, ringAnim);
 
+            double targetAngle = expanded ? 45.0 : (_isHovered ? 12.0 : 0.0);
             DoubleAnimation rotAnim = new DoubleAnimation
             {
-                To = expanded ? 45.0 : 0.0,
-                Duration = TimeSpan.FromMilliseconds(220),
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                To = targetAngle,
+                Duration = TimeSpan.FromMilliseconds(260),
+                EasingFunction = new BackEase { Amplitude = 0.35, EasingMode = EasingMode.EaseOut }
             };
             GlyphRotate.BeginAnimation(RotateTransform.AngleProperty, rotAnim);
+
+            if (expanded)
+            {
+                PlayOrbPulseWave();
+            }
+        }
+
+        private void PlayOrbPulseWave()
+        {
+            ClickPulseRing.BeginAnimation(OpacityProperty, null);
+            ClickPulseScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+            ClickPulseScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+
+            ClickPulseRing.Opacity = 0.85;
+            ClickPulseScale.ScaleX = 0.96;
+            ClickPulseScale.ScaleY = 0.96;
+
+            CubicEase easeOut = new CubicEase { EasingMode = EasingMode.EaseOut };
+            TimeSpan dur = TimeSpan.FromMilliseconds(360);
+
+            ClickPulseRing.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, dur) { EasingFunction = easeOut });
+            ClickPulseScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.42, dur) { EasingFunction = easeOut });
+            ClickPulseScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.42, dur) { EasingFunction = easeOut });
         }
 
         private void ApplyPhysicalCenter(double centerXPx, double centerYPx)
@@ -158,7 +178,6 @@ namespace OrbitLauncher.Views
             MonitorInfoModel mon = WindowPositioningService.FindMonitorForPoint(centerXPx, centerYPx, monitors);
             double targetScale = mon.ScaleFactor;
 
-            // Use the current HWND scale or target monitor scale to convert window size to physical pixels.
             double currentScale = WindowPositioningService.GetWindowScaleFactor(this);
             double effectiveScale = currentScale > 0 ? currentScale : targetScale;
 
@@ -168,7 +187,6 @@ namespace OrbitLauncher.Views
 
             WindowPositioningService.PositionWindowPhysical(this, leftPx, topPx, false);
 
-            // If window crossed into a monitor with a different DPI, re-align once WPF adjusts its scale.
             double postScale = WindowPositioningService.GetWindowScaleFactor(this);
             if (Math.Abs(postScale - effectiveScale) > 0.01)
             {
@@ -181,13 +199,40 @@ namespace OrbitLauncher.Views
             }
         }
 
-        private void AnimateOrbScale(double scale, int durationMs)
+        private void AnimateOrbScale(double scale, int durationMs, bool useSpring)
+        {
+            IEasingFunction ease = useSpring
+                ? (IEasingFunction)new BackEase { Amplitude = 0.4, EasingMode = EasingMode.EaseOut }
+                : new CubicEase { EasingMode = EasingMode.EaseOut };
+
+            TimeSpan dur = TimeSpan.FromMilliseconds(durationMs);
+            OrbScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(scale, dur) { EasingFunction = ease });
+            OrbScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(scale, dur) { EasingFunction = ease });
+        }
+
+        private void AnimateHoverVisuals(bool hovered)
         {
             CubicEase ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-            DoubleAnimation ax = new DoubleAnimation(scale, TimeSpan.FromMilliseconds(durationMs)) { EasingFunction = ease };
-            DoubleAnimation ay = new DoubleAnimation(scale, TimeSpan.FromMilliseconds(durationMs)) { EasingFunction = ease };
-            OrbScale.BeginAnimation(ScaleTransform.ScaleXProperty, ax);
-            OrbScale.BeginAnimation(ScaleTransform.ScaleYProperty, ay);
+            TimeSpan dur = TimeSpan.FromMilliseconds(hovered ? 190 : 170);
+
+            HoverAuraRing.BeginAnimation(OpacityProperty, new DoubleAnimation(hovered ? 0.9 : 0.0, dur) { EasingFunction = ease });
+            HoverAuraScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(hovered ? 1.06 : 0.85, dur) { EasingFunction = ease });
+            HoverAuraScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(hovered ? 1.06 : 0.85, dur) { EasingFunction = ease });
+            OrbHoverInnerGlow.BeginAnimation(OpacityProperty, new DoubleAnimation(hovered ? 1.0 : 0.0, dur) { EasingFunction = ease });
+
+            double glyphTargetScale = hovered ? 1.12 : 1.0;
+            GlyphScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(glyphTargetScale, dur) { EasingFunction = ease });
+            GlyphScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(glyphTargetScale, dur) { EasingFunction = ease });
+
+            if (!_isExpanded)
+            {
+                GlyphRotate.BeginAnimation(
+                    RotateTransform.AngleProperty,
+                    new DoubleAnimation(hovered ? 12.0 : 0.0, TimeSpan.FromMilliseconds(220))
+                    {
+                        EasingFunction = new BackEase { Amplitude = 0.3, EasingMode = EasingMode.EaseOut }
+                    });
+            }
         }
 
         private void OrbShell_MouseEnter(object sender, MouseEventArgs e)
@@ -195,7 +240,8 @@ namespace OrbitLauncher.Views
             _isHovered = true;
             if (!_isPressed)
             {
-                AnimateOrbScale(1.06, 150);
+                AnimateOrbScale(1.09, 200, true);
+                AnimateHoverVisuals(true);
             }
         }
 
@@ -204,7 +250,8 @@ namespace OrbitLauncher.Views
             _isHovered = false;
             if (!_isPressed && !_isDragging)
             {
-                AnimateOrbScale(1.0, 160);
+                AnimateOrbScale(1.0, 180, false);
+                AnimateHoverVisuals(false);
             }
         }
 
@@ -216,7 +263,7 @@ namespace OrbitLauncher.Views
             _dragStartCenterPx = new Point(_centerXPx, _centerYPx);
 
             OrbShell.CaptureMouse();
-            AnimateOrbScale(0.93, 85);
+            AnimateOrbScale(0.90, 85, false);
             e.Handled = true;
         }
 
@@ -235,7 +282,7 @@ namespace OrbitLauncher.Views
                 {
                     _isDragging = true;
                     OrbShell.Cursor = Cursors.SizeAll;
-                    AnimateOrbScale(1.07, 110);
+                    AnimateOrbScale(1.08, 120, false);
 
                     Action dragHandler = DragStarted;
                     if (dragHandler != null)
@@ -272,7 +319,8 @@ namespace OrbitLauncher.Views
             }
 
             OrbShell.Cursor = Cursors.Hand;
-            AnimateOrbScale(_isHovered ? 1.06 : 1.0, 140);
+            AnimateOrbScale(_isHovered ? 1.09 : 1.0, 210, true);
+            AnimateHoverVisuals(_isHovered);
 
             if (wasDragging)
             {
@@ -296,7 +344,6 @@ namespace OrbitLauncher.Views
 
         private void OrbShell_MouseRightButtonUp(object sender, MouseButtonEventArgs e)
         {
-            // Let ContextMenu open natively without triggering drag/click.
             e.Handled = false;
         }
 
