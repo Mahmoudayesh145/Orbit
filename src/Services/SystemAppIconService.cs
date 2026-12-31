@@ -28,6 +28,7 @@ namespace OrbitLauncher.Services
             new KeyValuePair<string, string>("clock", "Clock & Alarms"),
             new KeyValuePair<string, string>("photos", "Photos"),
             new KeyValuePair<string, string>("mail", "Mail"),
+            new KeyValuePair<string, string>("outlook", "Outlook"),
             new KeyValuePair<string, string>("weather", "Weather"),
             new KeyValuePair<string, string>("store", "Microsoft Store"),
             new KeyValuePair<string, string>("recorder", "Voice Recorder"),
@@ -56,6 +57,9 @@ namespace OrbitLauncher.Services
             if (ContainsIgnoreCase(s, "WindowsAlarms")) return "clock";
             if (ContainsIgnoreCase(s, "Windows.Photos")) return "photos";
             if (ContainsIgnoreCase(s, "windowslive.mail")) return "mail";
+            if (ContainsIgnoreCase(s, "OutlookForWindows") ||
+                ContainsIgnoreCase(s, "olk.exe") ||
+                ContainsIgnoreCase(s, "OUTLOOK.EXE")) return "outlook";
             if (ContainsIgnoreCase(s, "BingWeather")) return "weather";
             if (ContainsIgnoreCase(s, "WindowsStore")) return "store";
             if (ContainsIgnoreCase(s, "WindowsSoundRecorder")) return "recorder";
@@ -75,6 +79,7 @@ namespace OrbitLauncher.Services
                 if (string.Equals(n, "Clock", StringComparison.OrdinalIgnoreCase)) return "clock";
                 if (string.Equals(n, "Photos", StringComparison.OrdinalIgnoreCase)) return "photos";
                 if (string.Equals(n, "Mail", StringComparison.OrdinalIgnoreCase)) return "mail";
+                if (ContainsIgnoreCase(n, "Outlook")) return "outlook";
                 if (string.Equals(n, "Weather", StringComparison.OrdinalIgnoreCase)) return "weather";
                 if (string.Equals(n, "Microsoft Store", StringComparison.OrdinalIgnoreCase)) return "store";
                 if (string.Equals(n, "Voice Recorder", StringComparison.OrdinalIgnoreCase)) return "recorder";
@@ -181,6 +186,7 @@ namespace OrbitLauncher.Services
                 else if (key == "clock") DrawClock(dc);
                 else if (key == "photos") DrawPhotos(dc);
                 else if (key == "mail") DrawMail(dc);
+                else if (key == "outlook") DrawOutlook(dc);
                 else if (key == "weather") DrawWeather(dc);
                 else if (key == "store") DrawStore(dc);
                 else if (key == "recorder") DrawRecorder(dc);
@@ -631,6 +637,100 @@ namespace OrbitLauncher.Services
             dc.DrawEllipse(Brushes.White, null, new Point(48, 46), 4.5, 4.5);
             Pen basePen = new Pen(Brushes.White, 2.8) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
             dc.DrawLine(basePen, new Point(33, 57), new Point(63, 57));
+        }
+
+        private static void DrawOutlook(DrawingContext dc)
+        {
+            // Pure transparent background: modern Fluent open-envelope + bold cobalt "O" badge (no blue box)
+            // 1. Open upper envelope flap
+            LinearGradientBrush topFlapBrush = new LinearGradientBrush(
+                Color.FromRgb(86, 204, 249),
+                Color.FromRgb(26, 134, 224),
+                90);
+            StreamGeometry topFlap = new StreamGeometry();
+            using (StreamGeometryContext g = topFlap.Open())
+            {
+                g.BeginFigure(new Point(24, 38), true, true);
+                g.LineTo(new Point(53, 14), true, false);
+                g.LineTo(new Point(82, 38), true, false);
+                g.LineTo(new Point(82, 56), true, false);
+                g.LineTo(new Point(24, 56), true, false);
+            }
+            dc.DrawGeometry(topFlapBrush, new Pen(new SolidColorBrush(Color.FromArgb(120, 189, 232, 255)), 1.4) { LineJoin = PenLineJoin.Round }, topFlap);
+
+            // 2. Crisp light message card tucked inside envelope
+            LinearGradientBrush letterBrush = new LinearGradientBrush(
+                Color.FromRgb(255, 255, 255),
+                Color.FromRgb(218, 238, 255),
+                90);
+            dc.DrawRoundedRectangle(letterBrush, new Pen(new SolidColorBrush(Color.FromRgb(126, 198, 250)), 1.2), new Rect(32, 24, 42, 34), 4.5, 4.5);
+            Brush lineBrush = new SolidColorBrush(Color.FromRgb(118, 188, 246));
+            dc.DrawRoundedRectangle(lineBrush, null, new Rect(39, 31, 24, 3.2), 1.6, 1.6);
+            dc.DrawRoundedRectangle(lineBrush, null, new Rect(39, 38, 17, 3.2), 1.6, 1.6);
+
+            // 3. Clipped diagonal-fold envelope pocket
+            RectangleGeometry pocketClip = new RectangleGeometry(new Rect(24, 37, 58, 44), 10, 10);
+            dc.PushClip(pocketClip);
+
+            dc.DrawRectangle(
+                new LinearGradientBrush(Color.FromRgb(20, 104, 192), Color.FromRgb(11, 66, 134), 90),
+                null,
+                new Rect(24, 37, 58, 44));
+
+            StreamGeometry leftFold = new StreamGeometry();
+            using (StreamGeometryContext g = leftFold.Open())
+            {
+                g.BeginFigure(new Point(24, 37), true, true);
+                g.LineTo(new Point(53, 57), true, false);
+                g.LineTo(new Point(24, 81), true, false);
+            }
+            dc.DrawGeometry(new LinearGradientBrush(Color.FromRgb(54, 182, 246), Color.FromRgb(20, 120, 212), 45), null, leftFold);
+
+            StreamGeometry rightFold = new StreamGeometry();
+            using (StreamGeometryContext g = rightFold.Open())
+            {
+                g.BeginFigure(new Point(82, 37), true, true);
+                g.LineTo(new Point(53, 57), true, false);
+                g.LineTo(new Point(82, 81), true, false);
+            }
+            dc.DrawGeometry(new LinearGradientBrush(Color.FromRgb(30, 146, 232), Color.FromRgb(14, 92, 182), 135), null, rightFold);
+
+            StreamGeometry bottomFold = new StreamGeometry();
+            using (StreamGeometryContext g = bottomFold.Open())
+            {
+                g.BeginFigure(new Point(24, 81), true, true);
+                g.LineTo(new Point(53, 53), true, false);
+                g.LineTo(new Point(82, 81), true, false);
+            }
+            dc.DrawGeometry(new LinearGradientBrush(Color.FromRgb(116, 224, 255), Color.FromRgb(42, 174, 242), 90), null, bottomFold);
+
+            Pen creaseRim = new Pen(new SolidColorBrush(Color.FromArgb(145, 194, 236, 255)), 1.3)
+            {
+                StartLineCap = PenLineCap.Round,
+                EndLineCap = PenLineCap.Round
+            };
+            dc.DrawLine(creaseRim, new Point(24, 37), new Point(53, 57));
+            dc.DrawLine(creaseRim, new Point(53, 57), new Point(82, 37));
+            dc.Pop();
+
+            // Subtle outer border around pocket
+            dc.DrawRoundedRectangle(null, new Pen(new SolidColorBrush(Color.FromArgb(110, 148, 214, 255)), 1.4), new Rect(24, 37, 58, 44), 10, 10);
+
+            // 4. Signature front-left cobalt "O" badge with soft shadow behind overlap
+            dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(80, 6, 18, 38)), null, new Rect(12, 37, 38, 38), 9.5, 9.5);
+            LinearGradientBrush badgeGrad = new LinearGradientBrush(
+                Color.FromRgb(32, 138, 242),
+                Color.FromRgb(12, 74, 152),
+                45);
+            dc.DrawRoundedRectangle(
+                badgeGrad,
+                new Pen(new SolidColorBrush(Color.FromArgb(170, 168, 222, 255)), 1.4),
+                new Rect(10, 35, 38, 38),
+                9,
+                9);
+
+            // Crisp bold white "O" ring
+            dc.DrawEllipse(null, new Pen(Brushes.White, 4.4), new Point(29, 54), 8.6, 10.2);
         }
 
         private static void DrawArcCompat(DrawingContext dc, Pen pen, Point start, Point end, double radius, bool upwardArc)

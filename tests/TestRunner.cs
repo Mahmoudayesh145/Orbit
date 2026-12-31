@@ -273,9 +273,10 @@ namespace OrbitLauncher.Tests
                 "shell:AppsFolder\\web.whatsapp.com-4DFCD4DE_910631y4v73xw!App",
                 "shell:AppsFolder\\drive.google.com-31D7CBCB_kwvheen7fjm5r!App",
                 "shell:AppsFolder\\Clipchamp.Clipchamp_yxz26nhyzhsrt!App",
-                "shell:AppsFolder\\hostel.cu.edu.eg-6E4306C6_qvec64v15x418!App"
+                "shell:AppsFolder\\hostel.cu.edu.eg-6E4306C6_qvec64v15x418!App",
+                "shell:AppsFolder\\Microsoft.OutlookForWindows_8wekyb3d8bbwe!Microsoft.OutlookforWindows"
             };
-            string[] names = new string[] { "Settings", "Calculator", "Calendar", "Camera", "WhatsApp Web", "Google Drive", "Microsoft Clipchamp", "ELZAH" };
+            string[] names = new string[] { "Settings", "Calculator", "Calendar", "Camera", "WhatsApp Web", "Google Drive", "Microsoft Clipchamp", "ELZAH", "Outlook" };
 
             for (int i = 0; i < appIds.Length; i++)
             {
