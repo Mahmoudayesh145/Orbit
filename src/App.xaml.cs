@@ -28,6 +28,8 @@ namespace OrbitLauncher
         private DispatcherTimer _startupStabilizeTimer;
         private int _startupStabilizeCount;
         private bool _launchedAtWindowsStartup;
+        private bool _hiddenForScreenCapture;
+        private bool _orbWasVisibleBeforeCapture;
 
         protected override void OnStartup(StartupEventArgs e)
         {
@@ -71,7 +73,7 @@ namespace OrbitLauncher
             {
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
-                    if (_orbWindow != null)
+                    if (_orbWindow != null && !_hiddenForScreenCapture)
                     {
                         if (!_orbWindow.IsVisible) _orbWindow.Show();
                         _orbWindow.EnsureVisibleOnValidMonitor();
@@ -214,6 +216,7 @@ namespace OrbitLauncher
                     _orbWindow.SetRunningAppsActive(active);
                 }
             };
+            _panelWindow.CapturePrivacyRequested += HandleCapturePrivacyRequested;
             _panelWindow.ResetPositionRequested += ResetOrbPosition;
             _panelWindow.ExitRequested += ExitApplication;
 
@@ -319,6 +322,35 @@ namespace OrbitLauncher
                     }
                 }
             };
+        }
+
+        private void HandleCapturePrivacyRequested(bool hideOrbitWindows)
+        {
+            if (hideOrbitWindows)
+            {
+                _hiddenForScreenCapture = true;
+                if (_panelWindow != null && _panelWindow.IsExpanded)
+                {
+                    _panelWindow.Collapse(true);
+                }
+                if (_orbWindow != null)
+                {
+                    _orbWasVisibleBeforeCapture = _orbWindow.IsVisible;
+                    _orbWindow.Hide();
+                }
+                // Let WPF commit window hide synchronously before Frame 0 screen copy begins.
+                Dispatcher.Invoke(new Action(delegate { }), DispatcherPriority.Render);
+            }
+            else
+            {
+                _hiddenForScreenCapture = false;
+                if (_orbWindow != null && _orbWasVisibleBeforeCapture)
+                {
+                    _orbWindow.Show();
+                    _orbWindow.EnsureVisibleOnValidMonitor();
+                    _orbWindow.EnsureTopmostNoActivate();
+                }
+            }
         }
 
         private void HandleRunningAppsRequested()

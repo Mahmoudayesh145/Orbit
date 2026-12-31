@@ -16,6 +16,7 @@ Write-Host "Compiling automated test runner..." -ForegroundColor Cyan
     /reference:$appExe `
     /reference:"System.dll" `
     /reference:"System.Core.dll" `
+    /reference:"System.Drawing.dll" `
     /reference:"System.Runtime.Serialization.dll" `
     /reference:"$wpfDir\WindowsBase.dll" `
     /reference:"$wpfDir\PresentationCore.dll" `

@@ -450,7 +450,7 @@ namespace OrbitLauncher.Services
             }
             else
             {
-                Rectangle primary = Screen.PrimaryScreen != null ? Screen.PrimaryScreen.Bounds : new Rectangle(0, 0, 1920, 1080);
+                Rectangle primary = Screen.PrimaryScreen != null ? Screen.PrimaryScreen.WorkingArea : new Rectangle(0, 0, 1920, 1080);
                 srcW = primary.Width;
                 srcH = primary.Height;
                 _options.MonitorBounds = primary;
@@ -1441,15 +1441,20 @@ namespace OrbitLauncher.Services
             for (int i = 0; i < screens.Length; i++)
             {
                 Screen s = screens[i];
+                Rectangle workBounds = s.WorkingArea;
+                if (workBounds.Width <= 0 || workBounds.Height <= 0)
+                {
+                    workBounds = s.Bounds;
+                }
                 list.Add(new MonitorCaptureOption
                 {
                     Index = i,
                     DeviceName = s.DeviceName,
-                    Bounds = s.Bounds,
-                    DisplayLabel = string.Format("Monitor {0} ({1}x{2}){3}",
+                    Bounds = workBounds,
+                    DisplayLabel = string.Format("Monitor {0} ({1}x{2} • No Taskbar){3}",
                         i + 1,
-                        s.Bounds.Width,
-                        s.Bounds.Height,
+                        workBounds.Width,
+                        workBounds.Height,
                         s.Primary ? " • Primary" : string.Empty)
                 });
             }
@@ -1505,7 +1510,7 @@ namespace OrbitLauncher.Services
                 Rectangle bounds = options.MonitorBounds;
                 if (bounds.Width <= 0 || bounds.Height <= 0)
                 {
-                    bounds = Screen.PrimaryScreen != null ? Screen.PrimaryScreen.Bounds : new Rectangle(0, 0, 1920, 1080);
+                    bounds = Screen.PrimaryScreen != null ? Screen.PrimaryScreen.WorkingArea : new Rectangle(0, 0, 1920, 1080);
                 }
 
                 using (Bitmap bmp = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppRgb))

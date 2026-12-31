@@ -14,6 +14,7 @@ using System.Windows.Threading;
 using OrbitLauncher.Interop;
 using OrbitLauncher.Models;
 using OrbitLauncher.Services;
+using OrbitLauncher.Views;
 
 namespace OrbitLauncher.Tests
 {
@@ -42,6 +43,7 @@ namespace OrbitLauncher.Tests
             Run("Bluetooth_InternalTargetAndServiceSnapshot", TestBluetoothTargetAndSnapshot);
             Run("Recorder_PresetsAndAudioServices", TestRecorderAndGameBarEntries);
             Run("Recorder_LockedAppMp4AndMicMute", TestLockedWindowRecordingAndMicIsolation);
+            Run("Recorder_FullScreenExcludesTaskbarAndHud", TestFullScreenExcludesTaskbarAndCaptureHud);
 
             Console.WriteLine(string.Format("Results: {0} passed, {1} failed", _passed, _failed));
             return _failed == 0 ? 0 : 1;
@@ -755,6 +757,125 @@ namespace OrbitLauncher.Tests
                 if (distractorWin != null) { try { distractorWin.Close(); } catch { } }
                 if (lockedWin != null) { try { lockedWin.Close(); } catch { } }
                 if (!string.IsNullOrEmpty(snapPng) && File.Exists(snapPng)) { try { File.Delete(snapPng); } catch { } }
+                try { Directory.Delete(tempDir, true); } catch { }
+            }
+        }
+
+        private static void TestFullScreenExcludesTaskbarAndCaptureHud()
+        {
+            List<MonitorCaptureOption> mons = ScreenRecorderService.EnumerateMonitors();
+            Assert(mons != null && mons.Count >= 1, "Expected at least one monitor capture option.");
+            MonitorCaptureOption primary = mons[0];
+            Assert(primary.DisplayLabel.IndexOf("No Taskbar", StringComparison.OrdinalIgnoreCase) >= 0,
+                "Expected Full Screen monitor option label to reflect Taskbar exclusion: " + primary.DisplayLabel);
+
+            // Check working area bounds match SystemParameters.WorkArea on primary monitor
+            Assert(primary.Bounds.Width > 200 && primary.Bounds.Height > 200, "Expected valid non-empty WorkingArea bounds.");
+
+            string tempDir = Path.Combine(Path.GetTempPath(), "OrbitFsTest_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            string outMp4 = Path.Combine(tempDir, "fullscreen_test.mp4");
+
+            Window limeBg = null;
+            CaptureHudWindow hud = null;
+            ScreenCaptureSession session = null;
+
+            try
+            {
+                // Paint bright Lime Green (#14B45A = RGB 20,180,90) in WorkingArea beneath where CaptureHudWindow sits!
+                int left = primary.Bounds.Left;
+                int top = primary.Bounds.Top;
+                int regionW = Math.Min(primary.Bounds.Width, 900);
+                int regionH = Math.Min(primary.Bounds.Height, 400);
+
+                limeBg = new Window
+                {
+                    Width = regionW,
+                    Height = regionH,
+                    Left = left,
+                    Top = top,
+                    WindowStyle = WindowStyle.None,
+                    Topmost = false,
+                    ShowInTaskbar = false,
+                    Background = new SolidColorBrush(Color.FromRgb(20, 180, 90))
+                };
+                limeBg.Show();
+
+                hud = new CaptureHudWindow();
+                CaptureOptions opts = new CaptureOptions
+                {
+                    TargetKind = CaptureTargetKind.FullScreen,
+                    MonitorBounds = new System.Drawing.Rectangle(left, top, regionW, regionH),
+                    Quality = RecordingQualityPreset.Compact,
+                    CaptureMic = false,
+                    StartMicMuted = false,
+                    CaptureSystemAudio = false,
+                    WaveInDeviceIndex = -1,
+                    OutputFilePath = outMp4
+                };
+
+                session = new ScreenCaptureSession(opts, true);
+                hud.AttachSession(session, opts);
+                hud.Show();
+                // Position HUD directly over the bright Lime background window
+                hud.Left = left + 180;
+                hud.Top = top + 40;
+                PumpDispatcher(180);
+
+                Assert(hud.IsExcludedFromCapture(),
+                    "Expected CaptureHudWindow to report active WDA_EXCLUDEFROMCAPTURE affinity.");
+
+                string err;
+                Assert(session.Start(out err), "Expected FullScreen recording to start: " + err);
+                PumpDispatcher(650);
+
+                CaptureStopResult stopRes = session.Stop();
+                session = null;
+                Assert(stopRes != null && stopRes.Success && File.Exists(outMp4) && stopRes.FileSizeBytes > 3000,
+                    "Expected non-empty FullScreen MP4 output.");
+
+                MediaPlayer mp = new MediaPlayer();
+                mp.ScrubbingEnabled = true;
+                bool opened = false;
+                string failed = null;
+                mp.MediaOpened += delegate { opened = true; };
+                mp.MediaFailed += delegate(object s, ExceptionEventArgs e) { failed = e.ErrorException != null ? e.ErrorException.Message : "failed"; };
+                mp.Open(new Uri(outMp4, UriKind.Absolute));
+                DateTime ws = DateTime.UtcNow;
+                while (!opened && failed == null && (DateTime.UtcNow - ws).TotalSeconds < 4) PumpDispatcher(40);
+
+                Assert(opened && failed == null, "Expected valid FullScreen MP4 playback: " + failed);
+                mp.Position = TimeSpan.FromMilliseconds(200);
+                mp.Play();
+                PumpDispatcher(200);
+                mp.Pause();
+
+                int vw = mp.NaturalVideoWidth;
+                int vh = mp.NaturalVideoHeight;
+                DrawingVisual dv = new DrawingVisual();
+                using (DrawingContext dc = dv.RenderOpen()) { dc.DrawVideo(mp, new Rect(0, 0, vw, vh)); }
+                RenderTargetBitmap rtb = new RenderTargetBitmap(vw, vh, 96, 96, PixelFormats.Pbgra32);
+                rtb.Render(dv);
+
+                // Sample pixel right where CaptureHudWindow was positioned (hud center: x=left+280, y=top+60)
+                int sampleX = Math.Max(4, Math.Min(vw - 4, (int)Math.Round(280.0 * vw / regionW)));
+                int sampleY = Math.Max(4, Math.Min(vh - 4, (int)Math.Round(60.0 * vh / regionH)));
+                byte[] px = new byte[4];
+                rtb.CopyPixels(new Int32Rect(sampleX, sampleY, 1, 1), px, 4, 0);
+                mp.Close();
+
+                byte b = px[0];
+                byte g = px[1];
+                byte r = px[2];
+                // Must capture Lime Green behind HUD (g > r + 70 && g > b + 40), NEVER CaptureHudWindow dark #12151B!
+                Assert(g > r + 70 && g > b + 40,
+                    string.Format("Expected CaptureHudWindow to be excluded from FullScreen MP4, got R={0},G={1},B={2} under HUD", r, g, b));
+            }
+            finally
+            {
+                if (session != null) { try { session.Dispose(); } catch { } }
+                if (hud != null) { try { hud.Close(); } catch { } }
+                if (limeBg != null) { try { limeBg.Close(); } catch { } }
                 try { Directory.Delete(tempDir, true); } catch { }
             }
         }

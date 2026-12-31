@@ -81,19 +81,65 @@ namespace OrbitLauncher.Views
             if (hwnd != IntPtr.Zero)
             {
                 NativeMethods.ApplyExtendedStyle(hwnd, NativeMethods.WS_EX_TOOLWINDOW | NativeMethods.WS_EX_NOACTIVATE);
-                try
-                {
-                    NativeMethods.SetWindowDisplayAffinity(hwnd, NativeMethods.WDA_EXCLUDEFROMCAPTURE);
-                }
-                catch
-                {
-                }
+                ApplyExcludeFromCaptureAndRoundedRegion(hwnd);
 
                 HwndSource src = HwndSource.FromHwnd(hwnd);
                 if (src != null)
                 {
                     src.AddHook(HudWndProc);
                 }
+            }
+        }
+
+        private void Window_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            IntPtr hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd != IntPtr.Zero)
+            {
+                ApplyRoundedRegion(hwnd);
+            }
+        }
+
+        public bool IsExcludedFromCapture()
+        {
+            IntPtr hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd == IntPtr.Zero) return false;
+            uint affinity;
+            return NativeMethods.GetWindowDisplayAffinity(hwnd, out affinity) &&
+                   affinity == NativeMethods.WDA_EXCLUDEFROMCAPTURE;
+        }
+
+        private void ApplyExcludeFromCaptureAndRoundedRegion(IntPtr hwnd)
+        {
+            ApplyRoundedRegion(hwnd);
+            try
+            {
+                NativeMethods.SetWindowDisplayAffinity(hwnd, NativeMethods.WDA_EXCLUDEFROMCAPTURE);
+            }
+            catch
+            {
+            }
+        }
+
+        private void ApplyRoundedRegion(IntPtr hwnd)
+        {
+            try
+            {
+                NativeMethods.RECT r;
+                if (!NativeMethods.GetWindowRect(hwnd, out r)) return;
+                int w = Math.Max(20, r.Right - r.Left);
+                int h = Math.Max(20, r.Bottom - r.Top);
+                PresentationSource src = PresentationSource.FromVisual(this);
+                double dpi = src != null && src.CompositionTarget != null ? src.CompositionTarget.TransformToDevice.M11 : 1.0;
+                int rad = Math.Max(12, (int)Math.Round(36.0 * dpi));
+                IntPtr rgn = NativeMethods.CreateRoundRectRgn(0, 0, w + 1, h + 1, rad, rad);
+                if (rgn != IntPtr.Zero)
+                {
+                    NativeMethods.SetWindowRgn(hwnd, rgn, true);
+                }
+            }
+            catch
+            {
             }
         }
 
@@ -110,21 +156,16 @@ namespace OrbitLauncher.Views
         private void Window_Loaded(object sender, RoutedEventArgs e)
         {
             PositionTopCenterOnCurrentScreen();
+            IntPtr hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd != IntPtr.Zero)
+            {
+                ApplyExcludeFromCaptureAndRoundedRegion(hwnd);
+            }
             QuarticEase ease = new QuarticEase { EasingMode = EasingMode.EaseOut };
 
-            DoubleAnimation fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease };
-            DoubleAnimation sx = new DoubleAnimation(0.92, 1.0, TimeSpan.FromMilliseconds(240)) { EasingFunction = ease };
-            DoubleAnimation sy = new DoubleAnimation(0.92, 1.0, TimeSpan.FromMilliseconds(240)) { EasingFunction = ease };
-            DoubleAnimation ty = new DoubleAnimation(-8, 0, TimeSpan.FromMilliseconds(240)) { EasingFunction = ease };
+            DoubleAnimation fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease };
             Timeline.SetDesiredFrameRate(fade, 120);
-            Timeline.SetDesiredFrameRate(sx, 120);
-            Timeline.SetDesiredFrameRate(sy, 120);
-            Timeline.SetDesiredFrameRate(ty, 120);
-
             HudRoot.BeginAnimation(OpacityProperty, fade);
-            HudScale.BeginAnimation(ScaleTransform.ScaleXProperty, sx);
-            HudScale.BeginAnimation(ScaleTransform.ScaleYProperty, sy);
-            HudTranslate.BeginAnimation(TranslateTransform.YProperty, ty);
         }
 
         private void PositionTopCenterOnCurrentScreen()

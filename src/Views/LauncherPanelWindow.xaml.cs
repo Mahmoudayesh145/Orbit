@@ -75,6 +75,7 @@ namespace OrbitLauncher.Views
         private ScreenCaptureSession _activeCaptureSession;
         private CaptureHudWindow _activeCaptureHud;
         private ShareStageWindow _activeShareStage;
+        private bool _isOrbHiddenForCapture;
 
         private Point _tileMouseDownPoint;
         private AppEntry _dragSourceEntry;
@@ -90,6 +91,7 @@ namespace OrbitLauncher.Views
 
         public event Action<bool> ExpandedChanged;
         public event Action<bool> RunningAppsStateChanged;
+        public event Action<bool> CapturePrivacyRequested;
         public event Action ResetPositionRequested;
         public event Action ExitRequested;
         public event PropertyChangedEventHandler PropertyChanged;
@@ -3366,10 +3368,21 @@ namespace OrbitLauncher.Views
             }
 
             CaptureOptions opts = BuildCurrentCaptureOptions(string.Empty);
+            bool hideOrbitWindows = opts.TargetKind == CaptureTargetKind.FullScreen;
+            Collapse(true);
+            if (hideOrbitWindows)
+            {
+                SetOrbHiddenForCapture(true);
+            }
+
             ScreenCaptureSession session = new ScreenCaptureSession(opts, true);
             string err;
             if (!session.Start(out err))
             {
+                if (hideOrbitWindows)
+                {
+                    SetOrbHiddenForCapture(false);
+                }
                 session.Dispose();
                 ShowMissingAlert(null, string.IsNullOrWhiteSpace(err) ? "Could not start screen recording." : err);
                 return;
@@ -3378,7 +3391,6 @@ namespace OrbitLauncher.Views
             AttachActiveSession(session, opts, keepStageOpen);
             RecorderSavedStatusText.Text = "Recording started...";
             RefreshRecorderStateUi();
-            Collapse(true);
         }
 
         private void OpenShareStageBtn_Click(object sender, RoutedEventArgs e)
@@ -3388,24 +3400,45 @@ namespace OrbitLauncher.Views
             if (_activeCaptureSession != null && _activeCaptureSession.IsRunning)
             {
                 ShowOrReuseShareStage(_activeCaptureSession, _activeCaptureSession.LockedLabel);
-                Collapse(false);
+                Collapse(true);
                 return;
             }
 
             CaptureOptions opts = BuildCurrentCaptureOptions(string.Empty);
+            bool hideOrbitWindows = opts.TargetKind == CaptureTargetKind.FullScreen;
+            Collapse(true);
+            if (hideOrbitWindows)
+            {
+                SetOrbHiddenForCapture(true);
+            }
+
             ScreenCaptureSession session = new ScreenCaptureSession(opts, false);
             string err;
             if (!session.Start(out err))
             {
+                if (hideOrbitWindows)
+                {
+                    SetOrbHiddenForCapture(false);
+                }
                 session.Dispose();
                 ShowMissingAlert(null, string.IsNullOrWhiteSpace(err) ? "Could not start live share stage." : err);
                 return;
             }
 
             AttachActiveSession(session, opts, true);
-            RecorderSavedStatusText.Text = "Share Stage active (locked)";
+            RecorderSavedStatusText.Text = "Share Stage active";
             RefreshRecorderStateUi();
-            Collapse(false);
+        }
+
+        private void SetOrbHiddenForCapture(bool hidden)
+        {
+            if (_isOrbHiddenForCapture == hidden) return;
+            _isOrbHiddenForCapture = hidden;
+            Action<bool> handler = CapturePrivacyRequested;
+            if (handler != null)
+            {
+                handler(hidden);
+            }
         }
 
         private void AttachActiveSession(ScreenCaptureSession session, CaptureOptions opts, bool openShareStage)
@@ -3431,6 +3464,7 @@ namespace OrbitLauncher.Views
                 {
                     _activeCaptureSession = null;
                 }
+                SetOrbHiddenForCapture(false);
                 RefreshRecorderStateUi();
             };
             _activeCaptureHud.Closed += delegate
@@ -3531,6 +3565,7 @@ namespace OrbitLauncher.Views
                 _activeCaptureSession = null;
                 try { sess.Stop(); } catch { }
             }
+            SetOrbHiddenForCapture(false);
         }
 
         #endregion
