@@ -33,6 +33,13 @@ namespace OrbitLauncher.Interop
         public BitmapSource Icon { get; set; }
     }
 
+    public class ShellAppLaunchTarget
+    {
+        public string ExecutablePath { get; set; }
+        public string Arguments { get; set; }
+        public string WorkingDirectory { get; set; }
+    }
+
     /// <summary>
     /// Resolves Windows .lnk/.url shortcuts, enumerates installed Windows Store/Desktop/PWA apps
     /// via FOLDERID_AppsFolder, and extracts high-DPI alpha-blended icons via IShellItemImageFactory.
@@ -82,6 +89,80 @@ namespace OrbitLauncher.Interop
                     Marshal.ReleaseComObject(factory);
                 }
             }
+        }
+
+        /// <summary>
+        /// Resolves the underlying Win32 executable path and arguments for a shell:AppsFolder
+        /// desktop application or Start Menu link so features like Run as Administrator and
+        /// Open File Location work seamlessly. Returns null for sandboxed UWP/PWA apps.
+        /// </summary>
+        public static ShellAppLaunchTarget TryResolveShellAppTarget(string shellPath)
+        {
+            if (!IsShellAppPath(shellPath)) return null;
+
+            IShellItem2 item2 = null;
+            try
+            {
+                Guid iid = typeof(IShellItem2).GUID;
+                int hr = SHCreateItemFromParsingName(shellPath, IntPtr.Zero, ref iid, out item2);
+                if (hr != 0 || item2 == null) return null;
+
+                // PKEY_Link_TargetParsingPath {B9B4B3FC-2B51-4A42-B5D8-324146AFCF25}, pid 2
+                // PKEY_Link_Arguments         {436F2667-14E2-4FEB-B30A-146C53B5B674}, pid 100
+                string target = ReadShellItemPropertyString(item2, new Guid("B9B4B3FC-2B51-4A42-B5D8-324146AFCF25"), 2);
+                if (string.IsNullOrWhiteSpace(target)) return null;
+
+                target = Environment.ExpandEnvironmentVariables(target.Trim());
+                if (!File.Exists(target) && !Directory.Exists(target))
+                {
+                    return null;
+                }
+
+                string args = ReadShellItemPropertyString(item2, new Guid("436F2667-14E2-4FEB-B30A-146C53B5B674"), 100);
+                string workDir = File.Exists(target) ? (Path.GetDirectoryName(target) ?? string.Empty) : target;
+
+                return new ShellAppLaunchTarget
+                {
+                    ExecutablePath = target,
+                    Arguments = args ?? string.Empty,
+                    WorkingDirectory = workDir
+                };
+            }
+            catch
+            {
+                return null;
+            }
+            finally
+            {
+                if (item2 != null && Marshal.IsComObject(item2))
+                {
+                    Marshal.ReleaseComObject(item2);
+                }
+            }
+        }
+
+        private static string ReadShellItemPropertyString(IShellItem2 item, Guid fmtid, uint pid)
+        {
+            PROPERTYKEY pk = new PROPERTYKEY { fmtid = fmtid, pid = pid };
+            IntPtr ptr = IntPtr.Zero;
+            try
+            {
+                if (item.GetString(ref pk, out ptr) == 0 && ptr != IntPtr.Zero)
+                {
+                    return Marshal.PtrToStringUni(ptr) ?? string.Empty;
+                }
+            }
+            catch
+            {
+            }
+            finally
+            {
+                if (ptr != IntPtr.Zero)
+                {
+                    Marshal.FreeCoTaskMem(ptr);
+                }
+            }
+            return string.Empty;
         }
 
         public static List<InstalledShellApp> EnumerateInstalledApps()
@@ -580,6 +661,63 @@ namespace OrbitLauncher.Interop
             [PreserveSig]
             int GetImage(SIZE size, SIIGBF flags, out IntPtr phbm);
         }
+
+        [StructLayout(LayoutKind.Sequential, Pack = 4)]
+        private struct PROPERTYKEY
+        {
+            public Guid fmtid;
+            public uint pid;
+        }
+
+        [ComImport]
+        [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        [Guid("7e9fb0d3-919f-4307-ab2e-9b1860310c93")]
+        private interface IShellItem2
+        {
+            [PreserveSig]
+            int BindToHandler(IntPtr pbc, ref Guid bhid, ref Guid riid, out IntPtr ppv);
+            [PreserveSig]
+            int GetParent(out IntPtr ppsi);
+            [PreserveSig]
+            int GetDisplayName(uint sigdnName, out IntPtr ppszName);
+            [PreserveSig]
+            int GetAttributes(uint sfgaoMask, out uint psfgaoAttribs);
+            [PreserveSig]
+            int Compare(IntPtr psi, uint hint, out int piOrder);
+            [PreserveSig]
+            int GetPropertyStore(int flags, ref Guid riid, out IntPtr ppv);
+            [PreserveSig]
+            int GetPropertyStoreWithCreateObject(int flags, IntPtr punkCreateObject, ref Guid riid, out IntPtr ppv);
+            [PreserveSig]
+            int GetPropertyStoreForKeys(IntPtr rgKeys, uint cKeys, int flags, ref Guid riid, out IntPtr ppv);
+            [PreserveSig]
+            int GetPropertyDescriptionList(ref PROPERTYKEY keyType, ref Guid riid, out IntPtr ppv);
+            [PreserveSig]
+            int Update(IntPtr pbc);
+            [PreserveSig]
+            int GetProperty(ref PROPERTYKEY key, out object ppropvar);
+            [PreserveSig]
+            int GetCLSID(ref PROPERTYKEY key, out Guid pclsid);
+            [PreserveSig]
+            int GetFileTime(ref PROPERTYKEY key, out long pft);
+            [PreserveSig]
+            int GetInt32(ref PROPERTYKEY key, out int pi);
+            [PreserveSig]
+            int GetString(ref PROPERTYKEY key, out IntPtr ppsz);
+            [PreserveSig]
+            int GetUInt32(ref PROPERTYKEY key, out uint pui);
+            [PreserveSig]
+            int GetUInt64(ref PROPERTYKEY key, out ulong pull);
+            [PreserveSig]
+            int GetBool(ref PROPERTYKEY key, out bool pf);
+        }
+
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = true)]
+        private static extern int SHCreateItemFromParsingName(
+            [MarshalAs(UnmanagedType.LPWStr)] string pszPath,
+            IntPtr pbc,
+            ref Guid riid,
+            [MarshalAs(UnmanagedType.Interface)] out IShellItem2 ppv);
 
         [ComImport]
         [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

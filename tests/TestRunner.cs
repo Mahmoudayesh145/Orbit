@@ -235,6 +235,30 @@ namespace OrbitLauncher.Tests
             };
             Assert(!AppLauncherService.ValidateAvailability(fakeShellEntry) && fakeShellEntry.IsMissing,
                 "Uninstalled shell app should be flagged as missing.");
+
+            // Verify shell:AppsFolder Win32 app target resolution for Run as Administrator / Open File Location
+            string cmdShellPath = "shell:AppsFolder\\{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\cmd.exe";
+            ShellAppLaunchTarget cmdTarget = ShellLinkResolver.TryResolveShellAppTarget(cmdShellPath);
+            Assert(cmdTarget != null && File.Exists(cmdTarget.ExecutablePath),
+                "Expected cmd.exe shell:AppsFolder item to resolve to an existing Win32 executable.");
+
+            AppEntry cmdShellEntry = new AppEntry
+            {
+                Name = "Command Prompt",
+                SourcePath = cmdShellPath,
+                TargetPath = cmdShellPath
+            };
+            Assert(AppLauncherService.CanRunAsAdmin(cmdShellEntry) && AppLauncherService.CanOpenFileLocation(cmdShellEntry),
+                "Command Prompt added via Quick Add should support Run as Administrator and Open File Location.");
+
+            AppEntry urlEntry = new AppEntry
+            {
+                Name = "Web",
+                SourcePath = "https://example.com",
+                TargetPath = "https://example.com"
+            };
+            Assert(!AppLauncherService.CanRunAsAdmin(urlEntry) && !AppLauncherService.CanOpenFileLocation(urlEntry),
+                "Web URL should not allow Run as Administrator or Open File Location.");
         }
 
         private static void TestPersistenceRoundTrip()

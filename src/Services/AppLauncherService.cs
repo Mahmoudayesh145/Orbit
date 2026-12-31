@@ -76,6 +76,58 @@ namespace OrbitLauncher.Services
             return exists;
         }
 
+        public static bool CanRunAsAdmin(AppEntry entry)
+        {
+            if (entry == null) return false;
+            if (ShellLinkResolver.IsWebUrl(entry.TargetPath) || ShellLinkResolver.IsWebUrl(entry.SourcePath))
+            {
+                return false;
+            }
+
+            string ext = !string.IsNullOrWhiteSpace(entry.SourcePath) ? Path.GetExtension(entry.SourcePath) : string.Empty;
+            if (string.Equals(ext, ".url", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            string shellPath = GetShellPath(entry);
+            if (!string.IsNullOrWhiteSpace(shellPath))
+            {
+                ShellAppLaunchTarget resolved = ShellLinkResolver.TryResolveShellAppTarget(shellPath);
+                return resolved != null && File.Exists(resolved.ExecutablePath);
+            }
+
+            return (!string.IsNullOrWhiteSpace(entry.TargetPath) && File.Exists(entry.TargetPath))
+                || (!string.IsNullOrWhiteSpace(entry.SourcePath) && File.Exists(entry.SourcePath));
+        }
+
+        public static bool CanOpenFileLocation(AppEntry entry)
+        {
+            if (entry == null) return false;
+            if (ShellLinkResolver.IsWebUrl(entry.TargetPath) || ShellLinkResolver.IsWebUrl(entry.SourcePath))
+            {
+                return false;
+            }
+
+            string shellPath = GetShellPath(entry);
+            if (!string.IsNullOrWhiteSpace(shellPath))
+            {
+                ShellAppLaunchTarget resolved = ShellLinkResolver.TryResolveShellAppTarget(shellPath);
+                return resolved != null && (File.Exists(resolved.ExecutablePath) || Directory.Exists(resolved.ExecutablePath));
+            }
+
+            return (!string.IsNullOrWhiteSpace(entry.TargetPath) && (File.Exists(entry.TargetPath) || Directory.Exists(entry.TargetPath)))
+                || (!string.IsNullOrWhiteSpace(entry.SourcePath) && (File.Exists(entry.SourcePath) || Directory.Exists(entry.SourcePath)));
+        }
+
+        private static string GetShellPath(AppEntry entry)
+        {
+            if (entry == null) return string.Empty;
+            if (ShellLinkResolver.IsShellAppPath(entry.SourcePath)) return entry.SourcePath;
+            if (ShellLinkResolver.IsShellAppPath(entry.TargetPath)) return entry.TargetPath;
+            return string.Empty;
+        }
+
         public static LaunchOutcome Launch(AppEntry entry, bool runAsAdmin)
         {
             if (entry == null)
@@ -96,12 +148,34 @@ namespace OrbitLauncher.Services
 
             try
             {
-                string shellPath = ShellLinkResolver.IsShellAppPath(entry.SourcePath)
-                    ? entry.SourcePath
-                    : (ShellLinkResolver.IsShellAppPath(entry.TargetPath) ? entry.TargetPath : string.Empty);
+                string shellPath = GetShellPath(entry);
 
                 if (!string.IsNullOrWhiteSpace(shellPath))
                 {
+                    if (runAsAdmin)
+                    {
+                        ShellAppLaunchTarget shellTarget = ShellLinkResolver.TryResolveShellAppTarget(shellPath);
+                        if (shellTarget == null || !File.Exists(shellTarget.ExecutablePath))
+                        {
+                            return new LaunchOutcome
+                            {
+                                Success = false,
+                                Message = string.Format("{0} is a Windows app that cannot be launched as Administrator.", entry.Name)
+                            };
+                        }
+
+                        ProcessStartInfo adminShellPsi = new ProcessStartInfo
+                        {
+                            FileName = shellTarget.ExecutablePath,
+                            Arguments = shellTarget.Arguments ?? string.Empty,
+                            WorkingDirectory = shellTarget.WorkingDirectory ?? string.Empty,
+                            UseShellExecute = true,
+                            Verb = "runas"
+                        };
+                        Process.Start(adminShellPsi);
+                        return new LaunchOutcome { Success = true };
+                    }
+
                     ProcessStartInfo shellPsi = new ProcessStartInfo
                     {
                         FileName = "explorer.exe",
@@ -192,11 +266,24 @@ namespace OrbitLauncher.Services
         public static void OpenFileLocation(AppEntry entry)
         {
             if (entry == null) return;
-            if (ShellLinkResolver.IsShellAppPath(entry.SourcePath) || ShellLinkResolver.IsWebUrl(entry.SourcePath)) return;
+            if (ShellLinkResolver.IsWebUrl(entry.SourcePath) || ShellLinkResolver.IsWebUrl(entry.TargetPath)) return;
 
-            string path = !string.IsNullOrWhiteSpace(entry.TargetPath) && (File.Exists(entry.TargetPath) || Directory.Exists(entry.TargetPath))
-                ? entry.TargetPath
-                : entry.SourcePath;
+            string path = string.Empty;
+            string shellPath = GetShellPath(entry);
+            if (!string.IsNullOrWhiteSpace(shellPath))
+            {
+                ShellAppLaunchTarget resolved = ShellLinkResolver.TryResolveShellAppTarget(shellPath);
+                if (resolved != null)
+                {
+                    path = resolved.ExecutablePath;
+                }
+            }
+            else
+            {
+                path = !string.IsNullOrWhiteSpace(entry.TargetPath) && (File.Exists(entry.TargetPath) || Directory.Exists(entry.TargetPath))
+                    ? entry.TargetPath
+                    : entry.SourcePath;
+            }
 
             if (string.IsNullOrWhiteSpace(path)) return;
 

@@ -54,6 +54,7 @@ namespace OrbitLauncher.Views
         private bool _suppressNextTileClick;
 
         private AppEntry _alertMissingEntry;
+        private AppEntry _contextMenuTargetEntry;
         private PixelRect _lastOrbVisualRectPx;
         private IntPtr _mouseHookHandle = IntPtr.Zero;
         private NativeMethods.LowLevelMouseProc _mouseHookDelegate;
@@ -1396,10 +1397,11 @@ namespace OrbitLauncher.Views
         private AppEntry GetEntryFromMenuItem(object sender)
         {
             MenuItem mi = sender as MenuItem;
-            if (mi == null) return null;
+            if (mi == null) return _contextMenuTargetEntry;
             ContextMenu cm = FindParentContextMenu(mi);
             Border bd = cm != null ? cm.PlacementTarget as Border : null;
-            return bd != null ? bd.DataContext as AppEntry : null;
+            AppEntry resolved = bd != null ? bd.DataContext as AppEntry : null;
+            return resolved ?? _contextMenuTargetEntry;
         }
 
         private static ContextMenu FindParentContextMenu(DependencyObject obj)
@@ -1429,17 +1431,20 @@ namespace OrbitLauncher.Views
             Border bd = cm.PlacementTarget as Border;
             AppEntry entry = bd != null ? bd.DataContext as AppEntry : null;
             if (entry == null) return;
+            _contextMenuTargetEntry = entry;
 
             for (int i = 0; i < cm.Items.Count; i++)
             {
                 MenuItem item = cm.Items[i] as MenuItem;
                 if (item == null) continue;
                 string header = item.Header as string;
-                bool isSpecial = ShellLinkResolver.IsShellAppPath(entry.SourcePath) || ShellLinkResolver.IsWebUrl(entry.SourcePath);
-                if (string.Equals(header, "Run as Administrator", StringComparison.Ordinal) ||
-                    string.Equals(header, "Open File Location", StringComparison.Ordinal))
+                if (string.Equals(header, "Run as Administrator", StringComparison.Ordinal))
                 {
-                    item.IsEnabled = !isSpecial;
+                    item.IsEnabled = AppLauncherService.CanRunAsAdmin(entry);
+                }
+                else if (string.Equals(header, "Open File Location", StringComparison.Ordinal))
+                {
+                    item.IsEnabled = AppLauncherService.CanOpenFileLocation(entry);
                 }
                 if (string.Equals(item.Name, "MoveCategoryMenu", StringComparison.Ordinal))
                 {
