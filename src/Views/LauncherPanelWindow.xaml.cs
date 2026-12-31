@@ -3378,7 +3378,7 @@ namespace OrbitLauncher.Views
             AttachActiveSession(session, opts, keepStageOpen);
             RecorderSavedStatusText.Text = "Recording started...";
             RefreshRecorderStateUi();
-            Collapse(false);
+            Collapse(true);
         }
 
         private void OpenShareStageBtn_Click(object sender, RoutedEventArgs e)

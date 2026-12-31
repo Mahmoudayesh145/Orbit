@@ -77,9 +77,12 @@ namespace OrbitLauncher.Services
         private readonly bool _recordToFile;
 
         private Thread _captureThread;
+        private Thread _initThread;
         private volatile bool _isRunning;
         private volatile bool _isPaused;
         private volatile bool _isStopping;
+        private volatile bool _writerReady;
+        private volatile bool _initFailed;
         private volatile bool _targetMinimized;
         private volatile bool _targetClosed;
 
@@ -88,6 +91,16 @@ namespace OrbitLauncher.Services
         private readonly Stopwatch _clock = new Stopwatch();
         private long _pausedAccumulatedTicks;
         private long _pauseStartedTicks;
+
+        private readonly List<PendingFrame> _pendingFrames = new List<PendingFrame>();
+        private readonly List<byte[]> _pendingAudioChunks = new List<byte[]>();
+
+        private sealed class PendingFrame
+        {
+            public byte[] Pixels;
+            public long TimestampHns;
+            public long DurationHns;
+        }
 
         private IMFSinkWriter _sinkWriter;
         private uint _videoStreamIndex;
@@ -188,17 +201,15 @@ namespace OrbitLauncher.Services
                 {
                     try { File.Delete(_options.OutputFilePath); } catch { }
                 }
-
-                if (!InitializeSinkWriterOnMta(out errorMessage))
-                {
-                    RunOnMta(delegate { CleanupMediaFoundation(); });
-                    return false;
-                }
             }
 
             _isRunning = true;
             _isPaused = false;
             _isStopping = false;
+            _writerReady = !_recordToFile;
+            _initFailed = false;
+            _pendingFrames.Clear();
+            _pendingAudioChunks.Clear();
             _pausedAccumulatedTicks = 0;
             _pauseStartedTicks = 0;
             _lastVideoHns = -1;
@@ -213,16 +224,53 @@ namespace OrbitLauncher.Services
                     _options.CaptureSystemAudio,
                     _options.StartMicMuted,
                     OnMixedAudioChunk);
-                _audioSession.Start();
             }
 
+            // Capture Frame 0 + live cursor immediately (< 30ms) while Media Foundation warms up in parallel!
             _captureThread = new Thread(CaptureLoop);
             _captureThread.IsBackground = true;
             _captureThread.SetApartmentState(ApartmentState.MTA);
             _captureThread.Priority = ThreadPriority.AboveNormal;
             _captureThread.Start();
 
+            if (_recordToFile)
+            {
+                if (_audioSession != null)
+                {
+                    _audioSession.Start();
+                }
+
+                _initThread = new Thread(InitializeRecordingPipelineWorker);
+                _initThread.IsBackground = true;
+                _initThread.SetApartmentState(ApartmentState.MTA);
+                _initThread.Start();
+            }
+
             return true;
+        }
+
+        private void InitializeRecordingPipelineWorker()
+        {
+            string err;
+            bool ok = InitializeSinkWriter(out err);
+            if (!ok)
+            {
+                _lastError = string.IsNullOrWhiteSpace(err) ? "Could not initialize video writer." : err;
+                _initFailed = true;
+                _writerReady = false;
+                RunOnMta(delegate
+                {
+                    lock (_writerLock)
+                    {
+                        CleanupMediaFoundation();
+                    }
+                });
+                EventHandler<string> errHandler = ErrorOccurred;
+                if (errHandler != null) errHandler(this, _lastError);
+                return;
+            }
+
+            _writerReady = true;
         }
 
         public void SetPaused(bool paused)
@@ -283,6 +331,10 @@ namespace OrbitLauncher.Services
                 {
                     _captureThread.Join(3000);
                 }
+                if (_initThread != null && _initThread.IsAlive)
+                {
+                    _initThread.Join(4000);
+                }
             }
             catch
             {
@@ -296,6 +348,13 @@ namespace OrbitLauncher.Services
                 {
                     lock (_writerLock)
                     {
+                        if (_sinkWriter != null && _writerReady && !_initFailed)
+                        {
+                            FlushPendingMediaLocked();
+                        }
+                        _pendingFrames.Clear();
+                        _pendingAudioChunks.Clear();
+
                         if (_sinkWriter != null)
                         {
                             try
@@ -569,15 +628,17 @@ namespace OrbitLauncher.Services
             int stride = _videoW * 4;
             int totalBytes = stride * _videoH;
 
+            byte[] cleanTopDownPixels = new byte[totalBytes];
             byte[] topDownPixels = new byte[totalBytes];
             byte[] bottomUpPixels = _recordToFile ? new byte[totalBytes] : null;
-            byte[] lastValidTopDown = new byte[totalBytes];
             byte[][] stageBuffers = new byte[2][];
             int stageToggle = 0;
             bool hasValidFrame = false;
 
             Bitmap outputCanvas = new Bitmap(_videoW, _videoH, PixelFormat.Format32bppRgb);
             Bitmap scratchWindowBmp = null;
+            NativeMethods.RECT lastWinRect = new NativeMethods.RECT();
+            Rectangle lastDstRect = new Rectangle(0, 0, _videoW, _videoH);
 
             try
             {
@@ -609,6 +670,8 @@ namespace OrbitLauncher.Services
                             _options.LockedWindowHandle,
                             outputCanvas,
                             ref scratchWindowBmp,
+                            ref lastWinRect,
+                            ref lastDstRect,
                             out targetMinimized,
                             out targetClosed);
                     }
@@ -622,45 +685,37 @@ namespace OrbitLauncher.Services
 
                     if (capturedFresh)
                     {
-                        BitmapData bd = outputCanvas.LockBits(
-                            new Rectangle(0, 0, _videoW, _videoH),
-                            ImageLockMode.ReadOnly,
-                            PixelFormat.Format32bppRgb);
-                        try
-                        {
-                            if (bd.Stride == stride)
-                            {
-                                Marshal.Copy(bd.Scan0, topDownPixels, 0, totalBytes);
-                            }
-                            else
-                            {
-                                for (int y = 0; y < _videoH; y++)
-                                {
-                                    Marshal.Copy(IntPtr.Add(bd.Scan0, y * bd.Stride), topDownPixels, y * stride, stride);
-                                }
-                            }
-                        }
-                        finally
-                        {
-                            outputCanvas.UnlockBits(bd);
-                        }
-
-                        // Force opaque alpha byte = 0xFF for WPF Bgra32 Share Stage compatibility.
-                        for (int p = 3; p < totalBytes; p += 4)
-                        {
-                            topDownPixels[p] = 0xFF;
-                        }
-
-                        Buffer.BlockCopy(topDownPixels, 0, lastValidTopDown, 0, totalBytes);
+                        CopyCanvasToBgraBytes(outputCanvas, cleanTopDownPixels, stride, totalBytes);
                         hasValidFrame = true;
                     }
                     else if (hasValidFrame)
                     {
-                        // Locked app minimized or transiently busy: hold last clean frame (never switch apps!).
-                        Buffer.BlockCopy(lastValidTopDown, 0, topDownPixels, 0, totalBytes);
+                        // Locked app minimized or transiently cloaked: restore clean cursor-free frame cleanly.
+                        CopyBgraBytesToCanvas(cleanTopDownPixels, outputCanvas, stride, totalBytes);
                     }
 
-                    if (hasValidFrame && _recordToFile && bottomUpPixels != null)
+                    if (hasValidFrame)
+                    {
+                        bool drewCursor = false;
+                        if (_options.TargetKind == CaptureTargetKind.SingleWindow)
+                        {
+                            using (Graphics cg = Graphics.FromImage(outputCanvas))
+                            {
+                                drewCursor = DrawCursorForLockedWindow(cg, lastWinRect, lastDstRect);
+                            }
+                        }
+
+                        if (drewCursor)
+                        {
+                            CopyCanvasToBgraBytes(outputCanvas, topDownPixels, stride, totalBytes);
+                        }
+                        else
+                        {
+                            Buffer.BlockCopy(cleanTopDownPixels, 0, topDownPixels, 0, totalBytes);
+                        }
+                    }
+
+                    if (hasValidFrame && _recordToFile && bottomUpPixels != null && !_initFailed)
                     {
                         // Copy top-down rows in reverse for Media Foundation bottom-up RGB32 buffer.
                         for (int y = 0; y < _videoH; y++)
@@ -670,7 +725,31 @@ namespace OrbitLauncher.Services
                             Buffer.BlockCopy(topDownPixels, srcOffset, bottomUpPixels, dstOffset, stride);
                         }
 
-                        WriteVideoSample(bottomUpPixels, sampleTimeHns, frameIntervalHns);
+                        if (_writerReady)
+                        {
+                            if (_pendingFrames.Count > 0 || _pendingAudioChunks.Count > 0)
+                            {
+                                lock (_writerLock)
+                                {
+                                    FlushPendingMediaLocked();
+                                }
+                            }
+                            WriteVideoSample(bottomUpPixels, sampleTimeHns, frameIntervalHns);
+                        }
+                        else if (_pendingFrames.Count < 150)
+                        {
+                            byte[] queued = new byte[totalBytes];
+                            Buffer.BlockCopy(bottomUpPixels, 0, queued, 0, totalBytes);
+                            lock (_writerLock)
+                            {
+                                _pendingFrames.Add(new PendingFrame
+                                {
+                                    Pixels = queued,
+                                    TimestampHns = sampleTimeHns,
+                                    DurationHns = frameIntervalHns
+                                });
+                            }
+                        }
                         _lastVideoHns = sampleTimeHns;
                     }
 
@@ -717,10 +796,68 @@ namespace OrbitLauncher.Services
             }
         }
 
+        private static void CopyCanvasToBgraBytes(Bitmap canvas, byte[] dst, int stride, int totalBytes)
+        {
+            int w = canvas.Width;
+            int h = canvas.Height;
+            BitmapData bd = canvas.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
+            try
+            {
+                if (bd.Stride == stride)
+                {
+                    Marshal.Copy(bd.Scan0, dst, 0, totalBytes);
+                }
+                else
+                {
+                    for (int y = 0; y < h; y++)
+                    {
+                        Marshal.Copy(IntPtr.Add(bd.Scan0, y * bd.Stride), dst, y * stride, stride);
+                    }
+                }
+            }
+            finally
+            {
+                canvas.UnlockBits(bd);
+            }
+
+            // Force opaque alpha byte = 0xFF for WPF Bgra32 Share Stage compatibility.
+            for (int p = 3; p < totalBytes; p += 4)
+            {
+                dst[p] = 0xFF;
+            }
+        }
+
+        private static void CopyBgraBytesToCanvas(byte[] src, Bitmap canvas, int stride, int totalBytes)
+        {
+            int w = canvas.Width;
+            int h = canvas.Height;
+            BitmapData bd = canvas.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
+            try
+            {
+                if (bd.Stride == stride)
+                {
+                    Marshal.Copy(src, 0, bd.Scan0, totalBytes);
+                }
+                else
+                {
+                    for (int y = 0; y < h; y++)
+                    {
+                        Marshal.Copy(src, y * stride, IntPtr.Add(bd.Scan0, y * bd.Stride), stride);
+                    }
+                }
+            }
+            finally
+            {
+                canvas.UnlockBits(bd);
+            }
+        }
+
         private bool CaptureLockedWindowIntoCanvas(
             IntPtr hwnd,
             Bitmap outputCanvas,
             ref Bitmap scratchWindowBmp,
+            ref NativeMethods.RECT lastWinRect,
+            ref Rectangle lastDstRect,
             out bool targetMinimized,
             out bool targetClosed)
         {
@@ -774,12 +911,6 @@ namespace OrbitLauncher.Services
                 {
                     wg.ReleaseHdc(hdc);
                 }
-
-                // Draw mouse cursor ONLY when the locked window itself is in the foreground.
-                if (printed && NativeMethods.GetForegroundWindow() == hwnd)
-                {
-                    DrawCursorIntoGraphics(wg, winRect.Left, winRect.Top, srcW, srcH);
-                }
             }
 
             if (!printed)
@@ -787,22 +918,81 @@ namespace OrbitLauncher.Services
                 return false;
             }
 
+            double scale = Math.Min((double)_videoW / srcW, (double)_videoH / srcH);
+            int dstW = Math.Max(1, (int)Math.Round(srcW * scale));
+            int dstH = Math.Max(1, (int)Math.Round(srcH * scale));
+            int dstX = (_videoW - dstW) / 2;
+            int dstY = (_videoH - dstH) / 2;
+
+            lastWinRect = winRect;
+            lastDstRect = new Rectangle(dstX, dstY, dstW, dstH);
+
             using (Graphics og = Graphics.FromImage(outputCanvas))
             {
                 og.Clear(Color.FromArgb(14, 16, 20));
                 og.InterpolationMode = InterpolationMode.HighQualityBilinear;
                 og.PixelOffsetMode = PixelOffsetMode.Half;
-
-                double scale = Math.Min((double)_videoW / srcW, (double)_videoH / srcH);
-                int dstW = Math.Max(1, (int)Math.Round(srcW * scale));
-                int dstH = Math.Max(1, (int)Math.Round(srcH * scale));
-                int dstX = (_videoW - dstW) / 2;
-                int dstY = (_videoH - dstH) / 2;
-
-                og.DrawImage(scratchWindowBmp, new Rectangle(dstX, dstY, dstW, dstH), new Rectangle(0, 0, srcW, srcH), GraphicsUnit.Pixel);
+                og.DrawImage(scratchWindowBmp, lastDstRect, new Rectangle(0, 0, srcW, srcH), GraphicsUnit.Pixel);
             }
 
             return true;
+        }
+
+        private static bool DrawCursorForLockedWindow(Graphics g, NativeMethods.RECT winRect, Rectangle dstRect)
+        {
+            try
+            {
+                int srcW = winRect.Right - winRect.Left;
+                int srcH = winRect.Bottom - winRect.Top;
+                if (srcW <= 4 || srcH <= 4 || dstRect.Width <= 0 || dstRect.Height <= 0) return false;
+
+                NativeMethods.CURSORINFO ci = new NativeMethods.CURSORINFO();
+                ci.cbSize = Marshal.SizeOf(typeof(NativeMethods.CURSORINFO));
+                if (!NativeMethods.GetCursorInfo(out ci)) return false;
+                if ((ci.flags & NativeMethods.CURSOR_SHOWING) == 0 || ci.hCursor == IntPtr.Zero) return false;
+
+                // Always track the real cursor right from Frame 0 and across app/virtual-desktop switches.
+                double normX = (ci.ptScreenPos.X - winRect.Left) / (double)srcW;
+                double normY = (ci.ptScreenPos.Y - winRect.Top) / (double)srcH;
+
+                int mappedX = dstRect.Left + (int)Math.Round(normX * dstRect.Width);
+                int mappedY = dstRect.Top + (int)Math.Round(normY * dstRect.Height);
+
+                // Keep cursor visible smoothly within the locked frame even if moved onto another desktop/window.
+                int minX = dstRect.Left + 2;
+                int maxX = Math.Max(minX, dstRect.Right - 6);
+                int minY = dstRect.Top + 2;
+                int maxY = Math.Max(minY, dstRect.Bottom - 6);
+                if (mappedX < minX) mappedX = minX;
+                if (mappedX > maxX) mappedX = maxX;
+                if (mappedY < minY) mappedY = minY;
+                if (mappedY > maxY) mappedY = maxY;
+
+                int hotX = 0;
+                int hotY = 0;
+                NativeMethods.ICONINFO ii;
+                if (NativeMethods.GetIconInfo(ci.hCursor, out ii))
+                {
+                    hotX = ii.xHotspot;
+                    hotY = ii.yHotspot;
+                    if (ii.hbmMask != IntPtr.Zero) NativeMethods.DeleteObject(ii.hbmMask);
+                    if (ii.hbmColor != IntPtr.Zero) NativeMethods.DeleteObject(ii.hbmColor);
+                }
+
+                IntPtr hdc = g.GetHdc();
+                try
+                {
+                    return NativeMethods.DrawIconEx(hdc, mappedX - hotX, mappedY - hotY, ci.hCursor, 0, 0, 0, IntPtr.Zero, 0x0003);
+                }
+                finally
+                {
+                    g.ReleaseHdc(hdc);
+                }
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         private bool CaptureFullMonitorIntoCanvas(Rectangle monitorBounds, Bitmap outputCanvas)
@@ -877,83 +1067,126 @@ namespace OrbitLauncher.Services
             }
         }
 
+        private void FlushPendingMediaLocked()
+        {
+            if (_sinkWriter == null || !_writerReady || _initFailed) return;
+
+            for (int i = 0; i < _pendingFrames.Count; i++)
+            {
+                PendingFrame pf = _pendingFrames[i];
+                WriteVideoSampleLocked(pf.Pixels, pf.TimestampHns, pf.DurationHns);
+            }
+            _pendingFrames.Clear();
+
+            if (_hasAudioStream)
+            {
+                for (int i = 0; i < _pendingAudioChunks.Count; i++)
+                {
+                    byte[] pcm = _pendingAudioChunks[i];
+                    WriteAudioChunkLocked(pcm, pcm.Length);
+                }
+            }
+            _pendingAudioChunks.Clear();
+        }
+
         private void WriteVideoSample(byte[] bottomUpPixels, long sampleTimeHns, long durationHns)
         {
             lock (_writerLock)
             {
-                if (_sinkWriter == null || _isStopping) return;
+                WriteVideoSampleLocked(bottomUpPixels, sampleTimeHns, durationHns);
+            }
+        }
 
-                IMFMediaBuffer buf = null;
-                IMFSample sample = null;
-                try
+        private void WriteVideoSampleLocked(byte[] bottomUpPixels, long sampleTimeHns, long durationHns)
+        {
+            if (_sinkWriter == null || _isStopping || _initFailed) return;
+
+            IMFMediaBuffer buf = null;
+            IMFSample sample = null;
+            try
+            {
+                if (MFCreateMemoryBuffer((uint)bottomUpPixels.Length, out buf) < 0 || buf == null) return;
+                IntPtr pData;
+                uint maxLen, curLen;
+                if (buf.Lock(out pData, out maxLen, out curLen) >= 0)
                 {
-                    if (MFCreateMemoryBuffer((uint)bottomUpPixels.Length, out buf) < 0 || buf == null) return;
-                    IntPtr pData;
-                    uint maxLen, curLen;
-                    if (buf.Lock(out pData, out maxLen, out curLen) >= 0)
-                    {
-                        Marshal.Copy(bottomUpPixels, 0, pData, bottomUpPixels.Length);
-                        buf.Unlock();
-                        buf.SetCurrentLength((uint)bottomUpPixels.Length);
+                    Marshal.Copy(bottomUpPixels, 0, pData, bottomUpPixels.Length);
+                    buf.Unlock();
+                    buf.SetCurrentLength((uint)bottomUpPixels.Length);
 
-                        if (MFCreateSample(out sample) >= 0 && sample != null)
-                        {
-                            sample.AddBuffer(buf);
-                            sample.SetSampleTime(sampleTimeHns);
-                            sample.SetSampleDuration(durationHns);
-                            _sinkWriter.WriteSample(_videoStreamIndex, sample);
-                        }
+                    if (MFCreateSample(out sample) >= 0 && sample != null)
+                    {
+                        sample.AddBuffer(buf);
+                        sample.SetSampleTime(sampleTimeHns);
+                        sample.SetSampleDuration(durationHns);
+                        _sinkWriter.WriteSample(_videoStreamIndex, sample);
                     }
                 }
-                finally
-                {
-                    if (sample != null) Marshal.ReleaseComObject(sample);
-                    if (buf != null) Marshal.ReleaseComObject(buf);
-                }
+            }
+            finally
+            {
+                if (sample != null) Marshal.ReleaseComObject(sample);
+                if (buf != null) Marshal.ReleaseComObject(buf);
             }
         }
 
         private void OnMixedAudioChunk(byte[] pcmBytes, int length)
         {
-            if (!_isRunning || _isPaused || _isStopping || !_hasAudioStream) return;
-
-            // 48000 Hz stereo 16-bit = 192000 bytes/sec -> 10,000,000 hns / 192,000 bytes
-            long durationHns = (long)length * 10000000L / 192000L;
+            if (!_isRunning || _isPaused || _isStopping || _initFailed) return;
 
             lock (_writerLock)
             {
-                if (_sinkWriter == null || _isStopping) return;
-
-                long sampleTime = _lastAudioHns;
-                _lastAudioHns += durationHns;
-
-                IMFMediaBuffer buf = null;
-                IMFSample sample = null;
-                try
+                if (!_writerReady)
                 {
-                    if (MFCreateMemoryBuffer((uint)length, out buf) < 0 || buf == null) return;
-                    IntPtr pData;
-                    uint maxLen, curLen;
-                    if (buf.Lock(out pData, out maxLen, out curLen) >= 0)
+                    if (_pendingAudioChunks.Count < 150)
                     {
-                        Marshal.Copy(pcmBytes, 0, pData, length);
-                        buf.Unlock();
-                        buf.SetCurrentLength((uint)length);
+                        byte[] copy = new byte[length];
+                        Buffer.BlockCopy(pcmBytes, 0, copy, 0, length);
+                        _pendingAudioChunks.Add(copy);
+                    }
+                    return;
+                }
 
-                        if (MFCreateSample(out sample) >= 0 && sample != null)
-                        {
-                            sample.AddBuffer(buf);
-                            sample.SetSampleTime(sampleTime);
-                            sample.SetSampleDuration(durationHns);
-                            _sinkWriter.WriteSample(_audioStreamIndex, sample);
-                        }
+                if (_sinkWriter == null || _isStopping || !_hasAudioStream) return;
+                WriteAudioChunkLocked(pcmBytes, length);
+            }
+        }
+
+        private void WriteAudioChunkLocked(byte[] pcmBytes, int length)
+        {
+            if (_sinkWriter == null || !_hasAudioStream || _initFailed) return;
+
+            // 48000 Hz stereo 16-bit = 192000 bytes/sec -> 10,000,000 hns / 192,000 bytes
+            long durationHns = (long)length * 10000000L / 192000L;
+            long sampleTime = _lastAudioHns;
+            _lastAudioHns += durationHns;
+
+            IMFMediaBuffer buf = null;
+            IMFSample sample = null;
+            try
+            {
+                if (MFCreateMemoryBuffer((uint)length, out buf) < 0 || buf == null) return;
+                IntPtr pData;
+                uint maxLen, curLen;
+                if (buf.Lock(out pData, out maxLen, out curLen) >= 0)
+                {
+                    Marshal.Copy(pcmBytes, 0, pData, length);
+                    buf.Unlock();
+                    buf.SetCurrentLength((uint)length);
+
+                    if (MFCreateSample(out sample) >= 0 && sample != null)
+                    {
+                        sample.AddBuffer(buf);
+                        sample.SetSampleTime(sampleTime);
+                        sample.SetSampleDuration(durationHns);
+                        _sinkWriter.WriteSample(_audioStreamIndex, sample);
                     }
                 }
-                finally
-                {
-                    if (sample != null) Marshal.ReleaseComObject(sample);
-                    if (buf != null) Marshal.ReleaseComObject(buf);
-                }
+            }
+            finally
+            {
+                if (sample != null) Marshal.ReleaseComObject(sample);
+                if (buf != null) Marshal.ReleaseComObject(buf);
             }
         }
 

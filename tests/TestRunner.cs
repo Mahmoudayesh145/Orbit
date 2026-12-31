@@ -590,6 +590,8 @@ namespace OrbitLauncher.Tests
             Window lockedWin = null;
             Window distractorWin = null;
             ScreenCaptureSession session = null;
+            POINT origCursor;
+            bool restoreCursor = GetCursorPosTest(out origCursor);
 
             try
             {
@@ -645,12 +647,51 @@ namespace OrbitLauncher.Tests
                 Assert(!string.IsNullOrEmpty(snapPng) && File.Exists(snapPng) && new FileInfo(snapPng).Length > 500,
                     "Expected CaptureSingleSnapshotPng to save locked app PNG.");
 
+                // Place cursor explicitly over upper-left region of lockedWin (120+80, 120+80 = 200,200) while distractorWin stays foreground!
+                SetCursorPosTest(200, 200);
+                PumpDispatcher(40);
+
+                Stopwatch startLatencyWatch = Stopwatch.StartNew();
+                long firstFrameMs = -1;
+                FrameCapturedEventArgs firstFrame = null;
+
                 session = new ScreenCaptureSession(opts, true);
+                session.FrameCaptured += delegate(object s, FrameCapturedEventArgs fe)
+                {
+                    if (firstFrame == null)
+                    {
+                        firstFrameMs = startLatencyWatch.ElapsedMilliseconds;
+                        firstFrame = fe;
+                    }
+                };
                 string startErr;
                 bool started = session.Start(out startErr);
                 Assert(started, "Expected ScreenCaptureSession.Start to succeed: " + startErr);
 
                 PumpDispatcher(450);
+                Assert(firstFrame != null && firstFrameMs >= 0 && firstFrameMs < 400,
+                    "Expected fast Frame 0 with cursor even at start of recording, got " + firstFrameMs + "ms");
+
+                // Verify cursor pixels rendered around mapped (80,80) inside Frame 0 even though distractorWin is foreground!
+                int cursorOverlayDiffCount = 0;
+                int fStride = firstFrame.Width * 4;
+                for (int cy = 68; cy < Math.Min(firstFrame.Height, 118); cy++)
+                {
+                    for (int cx = 68; cx < Math.Min(firstFrame.Width, 118); cx++)
+                    {
+                        int off = cy * fStride + cx * 4;
+                        byte fb = firstFrame.TopDownBgraPixels[off];
+                        byte fg = firstFrame.TopDownBgraPixels[off + 1];
+                        byte fr = firstFrame.TopDownBgraPixels[off + 2];
+                        if (Math.Abs(fr - 137) > 25 || Math.Abs(fg - 207) > 25 || Math.Abs(fb - 240) > 25)
+                        {
+                            cursorOverlayDiffCount++;
+                        }
+                    }
+                }
+                Assert(cursorOverlayDiffCount >= 12,
+                    "Expected visible mouse cursor overlay in locked window capture while distractorWin held focus (diffPixels=" + cursorOverlayDiffCount + ").");
+
                 // Toggle mic mute live mid-recording (must not stop or fail capture)
                 session.IsMicMuted = true;
                 Assert(session.IsMicMuted, "Expected live mic mute toggle state = true.");
@@ -709,6 +750,7 @@ namespace OrbitLauncher.Tests
             }
             finally
             {
+                if (restoreCursor) { try { SetCursorPosTest(origCursor.X, origCursor.Y); } catch { } }
                 if (session != null) { try { session.Dispose(); } catch { } }
                 if (distractorWin != null) { try { distractorWin.Close(); } catch { } }
                 if (lockedWin != null) { try { lockedWin.Close(); } catch { } }
@@ -716,6 +758,19 @@ namespace OrbitLauncher.Tests
                 try { Directory.Delete(tempDir, true); } catch { }
             }
         }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct POINT
+        {
+            public int X;
+            public int Y;
+        }
+
+        [DllImport("user32.dll", EntryPoint = "GetCursorPos")]
+        private static extern bool GetCursorPosTest(out POINT lpPoint);
+
+        [DllImport("user32.dll", EntryPoint = "SetCursorPos")]
+        private static extern bool SetCursorPosTest(int X, int Y);
 
         private static void PumpDispatcher(int totalMs)
         {
