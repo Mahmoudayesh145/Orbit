@@ -21,9 +21,24 @@ namespace OrbitLauncher.Services
     /// </summary>
     public static class AppLauncherService
     {
+        public const string InternalBluetoothUri = "orbit://bluetooth";
+
+        public static bool IsInternalToolUri(string path)
+        {
+            return !string.IsNullOrWhiteSpace(path) &&
+                   path.Trim().StartsWith("orbit://", StringComparison.OrdinalIgnoreCase);
+        }
+
         public static bool ValidateAvailability(AppEntry entry)
         {
             if (entry == null) return false;
+
+            if (IsInternalToolUri(entry.TargetPath) || IsInternalToolUri(entry.SourcePath))
+            {
+                entry.IsMissing = false;
+                entry.StatusHint = "Built-in Orbit Bluetooth Manager";
+                return true;
+            }
 
             if (ShellLinkResolver.IsWebUrl(entry.TargetPath) || ShellLinkResolver.IsWebUrl(entry.SourcePath))
             {
@@ -79,7 +94,8 @@ namespace OrbitLauncher.Services
         public static bool CanRunAsAdmin(AppEntry entry)
         {
             if (entry == null) return false;
-            if (ShellLinkResolver.IsWebUrl(entry.TargetPath) || ShellLinkResolver.IsWebUrl(entry.SourcePath))
+            if (IsInternalToolUri(entry.TargetPath) || IsInternalToolUri(entry.SourcePath) ||
+                ShellLinkResolver.IsWebUrl(entry.TargetPath) || ShellLinkResolver.IsWebUrl(entry.SourcePath))
             {
                 return false;
             }
@@ -104,7 +120,8 @@ namespace OrbitLauncher.Services
         public static bool CanOpenFileLocation(AppEntry entry)
         {
             if (entry == null) return false;
-            if (ShellLinkResolver.IsWebUrl(entry.TargetPath) || ShellLinkResolver.IsWebUrl(entry.SourcePath))
+            if (IsInternalToolUri(entry.TargetPath) || IsInternalToolUri(entry.SourcePath) ||
+                ShellLinkResolver.IsWebUrl(entry.TargetPath) || ShellLinkResolver.IsWebUrl(entry.SourcePath))
             {
                 return false;
             }
@@ -148,6 +165,11 @@ namespace OrbitLauncher.Services
 
             try
             {
+                if (IsInternalToolUri(entry.TargetPath) || IsInternalToolUri(entry.SourcePath))
+                {
+                    return new LaunchOutcome { Success = true };
+                }
+
                 string shellPath = GetShellPath(entry);
 
                 if (!string.IsNullOrWhiteSpace(shellPath))

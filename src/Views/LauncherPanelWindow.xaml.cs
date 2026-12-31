@@ -42,6 +42,7 @@ namespace OrbitLauncher.Views
         private bool _isSettingsOpen;
         private bool _isAddModeOpen;
         private bool _isRunningAppsOpen;
+        private bool _isBluetoothOpen;
         private bool _isModalOrDragActive;
         private bool _isTileContextMenuOpen;
 
@@ -52,6 +53,10 @@ namespace OrbitLauncher.Views
         private readonly ObservableCollection<RunningAppInfo> _visibleRunningApps = new ObservableCollection<RunningAppInfo>();
         private List<RunningAppInfo> _allRunningAppsCache = new List<RunningAppInfo>();
         private bool _isLoadingRunningApps;
+
+        private readonly ObservableCollection<BluetoothDeviceItem> _bluetoothDevices = new ObservableCollection<BluetoothDeviceItem>();
+        private bool _isLoadingBluetooth;
+        private bool _isBluetoothRadioBusy;
 
         private Point _tileMouseDownPoint;
         private AppEntry _dragSourceEntry;
@@ -95,6 +100,7 @@ namespace OrbitLauncher.Views
             AppsItemsControl.ItemsSource = _visibleApps;
             InstalledAppsList.ItemsSource = _filteredInstalledApps;
             RunningAppsList.ItemsSource = _visibleRunningApps;
+            BluetoothDevicesList.ItemsSource = _bluetoothDevices;
             SourceInitialized += OnSourceInitialized;
             Closed += delegate { UninstallOutsideClickHook(); };
 
@@ -117,6 +123,7 @@ namespace OrbitLauncher.Views
             _isSettingsOpen = false;
             _isAddModeOpen = false;
             _isRunningAppsOpen = false;
+            _isBluetoothOpen = false;
             UpdateSettingsModeUi();
 
             RefreshAllEntriesState();
@@ -277,6 +284,7 @@ namespace OrbitLauncher.Views
         {
             _isSettingsOpen = false;
             _isRunningAppsOpen = false;
+            _isBluetoothOpen = false;
             _isAddModeOpen = true;
             UpdateSettingsModeUi();
             RepositionNearLastOrbIfExpanded();
@@ -287,6 +295,17 @@ namespace OrbitLauncher.Views
             }), System.Windows.Threading.DispatcherPriority.Input);
 
             EnsureInstalledAppsLoaded();
+        }
+
+        private void EnterBluetoothMode()
+        {
+            _isSettingsOpen = false;
+            _isAddModeOpen = false;
+            _isRunningAppsOpen = false;
+            _isBluetoothOpen = true;
+            UpdateSettingsModeUi();
+            RepositionNearLastOrbIfExpanded();
+            RefreshBluetoothSnapshotAsync();
         }
 
         public void ToggleRunningAppsView(PixelRect orbVisualRectPx)
@@ -306,6 +325,7 @@ namespace OrbitLauncher.Views
             {
                 _isAddModeOpen = false;
                 _isSettingsOpen = false;
+                _isBluetoothOpen = false;
                 _isRunningAppsOpen = true;
                 RunningSearchBox.Text = string.Empty;
                 UpdateSettingsModeUi();
@@ -362,7 +382,14 @@ namespace OrbitLauncher.Views
             Thread staThread = new Thread(delegate()
             {
                 List<InstalledShellApp> raw = ShellLinkResolver.EnumerateInstalledApps();
-                List<InstalledAppPickItem> items = new List<InstalledAppPickItem>(raw.Count);
+                List<InstalledAppPickItem> items = new List<InstalledAppPickItem>(raw.Count + 1);
+                items.Add(new InstalledAppPickItem
+                {
+                    Name = "Bluetooth",
+                    AppId = AppLauncherService.InternalBluetoothUri,
+                    ShellPath = AppLauncherService.InternalBluetoothUri,
+                    Icon = SystemAppIconService.GetPresetIcon("bluetooth") ?? IconAssetService.GetFallbackAppIcon()
+                });
                 for (int i = 0; i < raw.Count; i++)
                 {
                     items.Add(new InstalledAppPickItem
@@ -598,6 +625,39 @@ namespace OrbitLauncher.Views
         private void RefreshAllEntriesState()
         {
             bool upgradedAny = false;
+
+            if (!_config.HasSeededBluetoothTool)
+            {
+                bool alreadyHasBt = _config.Apps.Any(delegate(AppEntry a)
+                {
+                    return string.Equals(a.SourcePath, AppLauncherService.InternalBluetoothUri, StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(a.TargetPath, AppLauncherService.InternalBluetoothUri, StringComparison.OrdinalIgnoreCase);
+                });
+                if (!alreadyHasBt)
+                {
+                    BitmapSource btIcon = SystemAppIconService.GetPresetIcon("bluetooth");
+                    AppEntry btEntry = new AppEntry
+                    {
+                        Name = "Bluetooth",
+                        SourcePath = AppLauncherService.InternalBluetoothUri,
+                        TargetPath = AppLauncherService.InternalBluetoothUri,
+                        Arguments = string.Empty,
+                        WorkingDirectory = string.Empty,
+                        Category = string.Empty,
+                        Order = _config.Apps.Count,
+                        IconImage = btIcon,
+                        IconSource = "modern-system"
+                    };
+                    if (btIcon != null)
+                    {
+                        btEntry.IconFileName = _store.SaveIcon(btEntry.Id, btIcon);
+                    }
+                    _config.Apps.Add(btEntry);
+                }
+                _config.HasSeededBluetoothTool = true;
+                upgradedAny = true;
+            }
+
             for (int i = 0; i < _config.Apps.Count; i++)
             {
                 AppEntry entry = _config.Apps[i];
@@ -783,7 +843,7 @@ namespace OrbitLauncher.Views
 
         private void UpdateEmptyStateUi()
         {
-            if (_isSettingsOpen || _isAddModeOpen || _isRunningAppsOpen)
+            if (_isSettingsOpen || _isAddModeOpen || _isRunningAppsOpen || _isBluetoothOpen)
             {
                 AppsScrollViewer.Visibility = Visibility.Collapsed;
                 EmptyStateBox.Visibility = Visibility.Collapsed;
@@ -811,9 +871,23 @@ namespace OrbitLauncher.Views
 
         private void UpdateSettingsModeUi()
         {
-            if (_isRunningAppsOpen)
+            if (_isBluetoothOpen)
+            {
+                HeaderTitle.Text = "Bluetooth";
+                BluetoothPanel.Visibility = Visibility.Visible;
+                RunningAppsPanel.Visibility = Visibility.Collapsed;
+                AddAppPanel.Visibility = Visibility.Collapsed;
+                SettingsPanel.Visibility = Visibility.Collapsed;
+                AppsScrollViewer.Visibility = Visibility.Collapsed;
+                EmptyStateBox.Visibility = Visibility.Collapsed;
+                CategoryBar.Visibility = Visibility.Collapsed;
+                AnimateSubViewEntrance(BluetoothPanel, BluetoothPanelTranslate);
+                AnimateFooterHint(false, "Toggle Bluetooth on/off or connect paired devices");
+            }
+            else if (_isRunningAppsOpen)
             {
                 HeaderTitle.Text = "Running Apps";
+                BluetoothPanel.Visibility = Visibility.Collapsed;
                 RunningAppsPanel.Visibility = Visibility.Visible;
                 AddAppPanel.Visibility = Visibility.Collapsed;
                 SettingsPanel.Visibility = Visibility.Collapsed;
@@ -826,6 +900,7 @@ namespace OrbitLauncher.Views
             else if (_isAddModeOpen)
             {
                 HeaderTitle.Text = "Add Applications";
+                BluetoothPanel.Visibility = Visibility.Collapsed;
                 RunningAppsPanel.Visibility = Visibility.Collapsed;
                 AddAppPanel.Visibility = Visibility.Visible;
                 SettingsPanel.Visibility = Visibility.Collapsed;
@@ -838,6 +913,7 @@ namespace OrbitLauncher.Views
             else if (_isSettingsOpen)
             {
                 HeaderTitle.Text = "Settings";
+                BluetoothPanel.Visibility = Visibility.Collapsed;
                 RunningAppsPanel.Visibility = Visibility.Collapsed;
                 AddAppPanel.Visibility = Visibility.Collapsed;
                 SettingsPanel.Visibility = Visibility.Visible;
@@ -854,6 +930,7 @@ namespace OrbitLauncher.Views
             else
             {
                 HeaderTitle.Text = "Applications";
+                BluetoothPanel.Visibility = Visibility.Collapsed;
                 RunningAppsPanel.Visibility = Visibility.Collapsed;
                 AddAppPanel.Visibility = Visibility.Collapsed;
                 SettingsPanel.Visibility = Visibility.Collapsed;
@@ -1049,6 +1126,18 @@ namespace OrbitLauncher.Views
         private void LaunchAppEntry(AppEntry entry, bool runAsAdmin, Border tileBorder)
         {
             if (entry == null) return;
+
+            if (AppLauncherService.IsInternalToolUri(entry.TargetPath) || AppLauncherService.IsInternalToolUri(entry.SourcePath))
+            {
+                HideAlert();
+                if (tileBorder != null)
+                {
+                    PlayTileLaunchPulse(tileBorder);
+                }
+                EnterBluetoothMode();
+                return;
+            }
+
             LaunchOutcome outcome = AppLauncherService.Launch(entry, runAsAdmin);
             if (outcome.Success)
             {
@@ -1147,7 +1236,13 @@ namespace OrbitLauncher.Views
             if (e.Key == Key.Escape)
             {
                 e.Handled = true;
-                if (_isRunningAppsOpen)
+                if (_isBluetoothOpen)
+                {
+                    _isBluetoothOpen = false;
+                    UpdateSettingsModeUi();
+                    RepositionNearLastOrbIfExpanded();
+                }
+                else if (_isRunningAppsOpen)
                 {
                     _isRunningAppsOpen = false;
                     UpdateSettingsModeUi();
@@ -1267,9 +1362,275 @@ namespace OrbitLauncher.Views
         {
             _isAddModeOpen = false;
             _isRunningAppsOpen = false;
+            _isBluetoothOpen = false;
             _isSettingsOpen = !_isSettingsOpen;
             UpdateSettingsModeUi();
             RepositionNearLastOrbIfExpanded();
+        }
+
+        private void RefreshBluetoothSnapshotAsync()
+        {
+            if (_isLoadingBluetooth) return;
+            _isLoadingBluetooth = true;
+
+            if (_bluetoothDevices.Count == 0)
+            {
+                BluetoothStatusMessage.Text = "Scanning paired Bluetooth devices...";
+                BluetoothStatusMessage.Visibility = Visibility.Visible;
+            }
+
+            Thread worker = new Thread(delegate()
+            {
+                BluetoothStatusSnapshot snapshot = BluetoothService.GetStatusSnapshot();
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    _isLoadingBluetooth = false;
+                    ApplyBluetoothSnapshot(snapshot);
+                    RepositionNearLastOrbIfExpanded();
+                }));
+            });
+            worker.IsBackground = true;
+            worker.SetApartmentState(ApartmentState.MTA);
+            worker.Start();
+        }
+
+        private void ApplyBluetoothSnapshot(BluetoothStatusSnapshot snapshot)
+        {
+            if (snapshot == null) return;
+
+            BluetoothRadioSwitch.IsEnabled = snapshot.HasRadio && !_isBluetoothRadioBusy;
+            BluetoothRadioSwitch.IsChecked = snapshot.RadioEnabled;
+
+            if (!snapshot.HasRadio)
+            {
+                BluetoothStateText.Text = "Unavailable";
+                BluetoothStateText.Foreground = new SolidColorBrush(Color.FromRgb(252, 165, 165));
+                BluetoothStateBadge.Background = new SolidColorBrush(Color.FromArgb(30, 242, 116, 116));
+                BluetoothStateBadge.BorderBrush = new SolidColorBrush(Color.FromArgb(80, 242, 116, 116));
+                BluetoothSubText.Text = "No Bluetooth adapter found";
+            }
+            else if (snapshot.RadioEnabled)
+            {
+                BluetoothStateText.Text = "On";
+                BluetoothStateText.Foreground = new SolidColorBrush(Color.FromRgb(189, 230, 252));
+                BluetoothStateBadge.Background = new SolidColorBrush(Color.FromArgb(36, 137, 207, 240));
+                BluetoothStateBadge.BorderBrush = new SolidColorBrush(Color.FromArgb(100, 137, 207, 240));
+                int connCount = 0;
+                for (int i = 0; i < snapshot.Devices.Count; i++)
+                {
+                    if (snapshot.Devices[i].IsConnected) connCount++;
+                }
+                BluetoothSubText.Text = connCount > 0
+                    ? (connCount == 1 ? "1 device connected" : (connCount + " devices connected"))
+                    : "Ready • Click Connect to pair audio";
+            }
+            else
+            {
+                BluetoothStateText.Text = "Off";
+                BluetoothStateText.Foreground = (Brush)FindResource("TextSecondaryBrush");
+                BluetoothStateBadge.Background = new SolidColorBrush(Color.FromArgb(20, 255, 255, 255));
+                BluetoothStateBadge.BorderBrush = new SolidColorBrush(Color.FromArgb(45, 255, 255, 255));
+                BluetoothSubText.Text = "Radio is off";
+            }
+
+            _bluetoothDevices.Clear();
+            if (snapshot.Devices != null)
+            {
+                for (int i = 0; i < snapshot.Devices.Count; i++)
+                {
+                    _bluetoothDevices.Add(snapshot.Devices[i]);
+                }
+            }
+
+            if (!string.IsNullOrEmpty(snapshot.ErrorMessage))
+            {
+                BluetoothStatusMessage.Text = snapshot.ErrorMessage;
+                BluetoothStatusMessage.Visibility = Visibility.Visible;
+                BluetoothDevicesScroll.Visibility = Visibility.Collapsed;
+            }
+            else if (_bluetoothDevices.Count == 0)
+            {
+                BluetoothStatusMessage.Text = "No paired devices yet. Click Pair New... to pair AirPods or earbuds in Windows.";
+                BluetoothStatusMessage.Visibility = Visibility.Visible;
+                BluetoothDevicesScroll.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                BluetoothStatusMessage.Visibility = Visibility.Collapsed;
+                BluetoothDevicesScroll.Visibility = Visibility.Visible;
+            }
+        }
+
+        private void BluetoothRadioSwitch_Click(object sender, RoutedEventArgs e)
+        {
+            if (_isBluetoothRadioBusy) return;
+            bool desired = BluetoothRadioSwitch.IsChecked == true;
+            _isBluetoothRadioBusy = true;
+            BluetoothRadioSwitch.IsEnabled = false;
+            BluetoothStateText.Text = desired ? "Turning on..." : "Turning off...";
+            HideAlert();
+
+            Thread worker = new Thread(delegate()
+            {
+                BluetoothActionResult res = BluetoothService.SetRadioEnabled(desired);
+                if (desired && res.Success)
+                {
+                    Thread.Sleep(450);
+                }
+                BluetoothStatusSnapshot snapshot = BluetoothService.GetStatusSnapshot();
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    _isBluetoothRadioBusy = false;
+                    ApplyBluetoothSnapshot(snapshot);
+                    if (!res.Success && !string.IsNullOrEmpty(res.Message))
+                    {
+                        ShowMissingAlert(null, res.Message);
+                    }
+                }));
+            });
+            worker.IsBackground = true;
+            worker.SetApartmentState(ApartmentState.MTA);
+            worker.Start();
+        }
+
+        private void RefreshBluetoothButton_Click(object sender, RoutedEventArgs e)
+        {
+            HideAlert();
+            RefreshBluetoothSnapshotAsync();
+        }
+
+        private void OpenBtSettingsButton_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = "ms-settings:bluetooth",
+                    UseShellExecute = true
+                });
+            }
+            catch
+            {
+            }
+        }
+
+        private void CloseBluetoothPanel_Click(object sender, RoutedEventArgs e)
+        {
+            _isBluetoothOpen = false;
+            UpdateSettingsModeUi();
+            RepositionNearLastOrbIfExpanded();
+        }
+
+        private void BluetoothDeviceActionButton_Click(object sender, RoutedEventArgs e)
+        {
+            FrameworkElement fe = sender as FrameworkElement;
+            BluetoothDeviceItem device = fe != null ? fe.DataContext as BluetoothDeviceItem : null;
+            if (device == null || device.IsBusy) return;
+
+            bool connectAction = !device.IsConnected;
+            device.IsBusy = true;
+            HideAlert();
+            AnimateFooterHint(true, (connectAction ? "Connecting to " : "Disconnecting ") + device.Name + "...");
+
+            Thread worker = new Thread(delegate()
+            {
+                BluetoothActionResult outcome = connectAction
+                    ? BluetoothService.ConnectDevice(device)
+                    : BluetoothService.DisconnectDevice(device);
+
+                BluetoothStatusSnapshot refreshed = BluetoothService.GetStatusSnapshot();
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    device.IsBusy = false;
+                    ApplyBluetoothSnapshot(refreshed);
+                    if (outcome.Success)
+                    {
+                        AnimateFooterHint(true, outcome.Message);
+                    }
+                    else if (!string.IsNullOrEmpty(outcome.Message))
+                    {
+                        ShowMissingAlert(null, outcome.Message);
+                    }
+                }));
+            });
+            worker.IsBackground = true;
+            worker.SetApartmentState(ApartmentState.MTA);
+            worker.Start();
+        }
+
+        private void BluetoothRowBorder_Loaded(object sender, RoutedEventArgs e)
+        {
+            Border bd = sender as Border;
+            BluetoothDeviceItem item = bd != null ? bd.DataContext as BluetoothDeviceItem : null;
+            if (bd == null || item == null) return;
+
+            ScaleTransform rowScale;
+            TranslateTransform rowTrans;
+            EnsureMutableTransformPair(bd, out rowScale, out rowTrans);
+
+            bd.Opacity = 0.0;
+            if (rowTrans != null) rowTrans.Y = 12.0;
+
+            int delayMs = Math.Min(item.EntranceIndex * 22, 140);
+            TimeSpan delay = TimeSpan.FromMilliseconds(delayMs);
+            QuarticEase easeOut = new QuarticEase { EasingMode = EasingMode.EaseOut };
+
+            bd.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(220))
+            {
+                BeginTime = delay,
+                EasingFunction = easeOut
+            });
+            if (rowTrans != null)
+            {
+                rowTrans.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(12.0, 0.0, TimeSpan.FromMilliseconds(250))
+                {
+                    BeginTime = delay,
+                    EasingFunction = easeOut
+                });
+            }
+        }
+
+        private void BluetoothRowBorder_MouseEnter(object sender, MouseEventArgs e)
+        {
+            Border bd = sender as Border;
+            BluetoothDeviceItem item = bd != null ? bd.DataContext as BluetoothDeviceItem : null;
+            if (bd == null) return;
+
+            bd.Background = new SolidColorBrush(Color.FromArgb(28, 137, 207, 240));
+            bd.BorderBrush = new SolidColorBrush(Color.FromArgb(95, 137, 207, 240));
+
+            ScaleTransform rowScale;
+            TranslateTransform rowTrans;
+            EnsureMutableTransformPair(bd, out rowScale, out rowTrans);
+            if (rowTrans != null)
+            {
+                QuarticEase ease = new QuarticEase { EasingMode = EasingMode.EaseOut };
+                rowTrans.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(3.0, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease });
+            }
+
+            if (item != null)
+            {
+                AnimateFooterHint(true, item.DeviceKindLabel + " • " + item.StatusText);
+            }
+        }
+
+        private void BluetoothRowBorder_MouseLeave(object sender, MouseEventArgs e)
+        {
+            Border bd = sender as Border;
+            if (bd == null) return;
+
+            bd.Background = new SolidColorBrush(Color.FromArgb(14, 255, 255, 255));
+            bd.BorderBrush = new SolidColorBrush(Color.FromArgb(22, 255, 255, 255));
+
+            ScaleTransform rowScale;
+            TranslateTransform rowTrans;
+            EnsureMutableTransformPair(bd, out rowScale, out rowTrans);
+            if (rowTrans != null)
+            {
+                CubicEase ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+                rowTrans.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(160)) { EasingFunction = ease });
+            }
+            AnimateFooterHint(false, "Toggle Bluetooth on/off or connect paired devices");
         }
 
         private void EnsureRunningAppsLoaded()

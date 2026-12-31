@@ -36,6 +36,7 @@ namespace OrbitLauncher.Tests
             Run("StartupService_ToggleSafety", TestStartupToggleReadOnly);
             Run("SystemPower_RestartAndShutdownCommandSpecs", TestSystemPowerCommandSpecs);
             Run("RunningApps_EnumerateAndGracefulClose", TestRunningAppsEnumerateAndClose);
+            Run("Bluetooth_InternalTargetAndServiceSnapshot", TestBluetoothTargetAndSnapshot);
 
             Console.WriteLine(string.Format("Results: {0} passed, {1} failed", _passed, _failed));
             return _failed == 0 ? 0 : 1;
@@ -279,9 +280,10 @@ namespace OrbitLauncher.Tests
                 "shell:AppsFolder\\Clipchamp.Clipchamp_yxz26nhyzhsrt!App",
                 "shell:AppsFolder\\hostel.cu.edu.eg-6E4306C6_qvec64v15x418!App",
                 "shell:AppsFolder\\Microsoft.OutlookForWindows_8wekyb3d8bbwe!Microsoft.OutlookforWindows",
-                "shell:AppsFolder\\classroom.google.com-6D75A7EE_eg699jfmhp9qc!App"
+                "shell:AppsFolder\\classroom.google.com-6D75A7EE_eg699jfmhp9qc!App",
+                AppLauncherService.InternalBluetoothUri
             };
-            string[] names = new string[] { "Settings", "Calculator", "Calendar", "Camera", "WhatsApp Web", "Google Drive", "Microsoft Clipchamp", "ELZAH", "Outlook", "Google Classroom" };
+            string[] names = new string[] { "Settings", "Calculator", "Calendar", "Camera", "WhatsApp Web", "Google Drive", "Microsoft Clipchamp", "ELZAH", "Outlook", "Google Classroom", "Bluetooth" };
 
             for (int i = 0; i < appIds.Length; i++)
             {
@@ -485,6 +487,34 @@ namespace OrbitLauncher.Tests
                     helper.Dispose();
                 }
             }
+        }
+
+        private static void TestBluetoothTargetAndSnapshot()
+        {
+            Assert(AppLauncherService.IsInternalToolUri(AppLauncherService.InternalBluetoothUri),
+                "Expected IsInternalToolUri to recognize orbit://bluetooth.");
+
+            AppEntry btEntry = new AppEntry
+            {
+                Name = "Bluetooth",
+                SourcePath = AppLauncherService.InternalBluetoothUri,
+                TargetPath = AppLauncherService.InternalBluetoothUri
+            };
+            Assert(AppLauncherService.ValidateAvailability(btEntry) && !btEntry.IsMissing,
+                "Bluetooth internal tool entry should validate as available.");
+
+            Assert(string.Equals(BluetoothService.ExtractMacHex("Bluetooth#Bluetooth34:e6:ad:bc:e3:3b-34:09:c9:d2:11:42"), "3409C9D21142", StringComparison.Ordinal),
+                "Unexpected MAC extraction from Bluetooth AEP ID.");
+            Assert(string.Equals(BluetoothService.InferDeviceCategoryKey("soundcore R50i NC", 0, true), "audio", StringComparison.Ordinal),
+                "Expected soundcore R50i NC to map to audio category.");
+            Assert(string.Equals(BluetoothService.InferDeviceCategoryKey("Apple AirPods Pro", 0, false), "audio", StringComparison.Ordinal),
+                "Expected AirPods to map to audio category.");
+            Assert(string.Equals(BluetoothService.InferDeviceCategoryKey("MX Master 3", 0, false), "mouse", StringComparison.Ordinal),
+                "Expected mouse name to map to mouse category.");
+
+            BluetoothStatusSnapshot snap = BluetoothService.GetStatusSnapshot();
+            Assert(snap != null && snap.Devices != null, "Expected non-null BluetoothStatusSnapshot.");
+            Assert(snap.HasRadio, "Expected Bluetooth adapter detected on host system.");
         }
 
         #region Test Helper COM ShellLink Writer

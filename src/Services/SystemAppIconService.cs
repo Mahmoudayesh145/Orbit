@@ -22,6 +22,7 @@ namespace OrbitLauncher.Services
         public static readonly KeyValuePair<string, string>[] BuiltInPresets = new KeyValuePair<string, string>[]
         {
             new KeyValuePair<string, string>("settings", "Settings"),
+            new KeyValuePair<string, string>("bluetooth", "Bluetooth"),
             new KeyValuePair<string, string>("calculator", "Calculator"),
             new KeyValuePair<string, string>("calendar", "Calendar"),
             new KeyValuePair<string, string>("camera", "Camera"),
@@ -51,6 +52,7 @@ namespace OrbitLauncher.Services
             string s = sourceOrAppId ?? string.Empty;
             string n = displayName ?? string.Empty;
 
+            if (ContainsIgnoreCase(s, "orbit://bluetooth") || ContainsIgnoreCase(s, "ms-settings:bluetooth")) return "bluetooth";
             if (ContainsIgnoreCase(s, "immersivecontrolpanel")) return "settings";
             if (ContainsIgnoreCase(s, "WindowsCalculator")) return "calculator";
             if (ContainsIgnoreCase(s, "windowslive.calendar")) return "calendar";
@@ -71,9 +73,10 @@ namespace OrbitLauncher.Services
             if (ContainsIgnoreCase(s, "Clipchamp.Clipchamp")) return "clipchamp";
             if (ContainsIgnoreCase(s, "hostel.cu.edu.eg")) return "elzah";
 
-            // Fallback name match for known shell:AppsFolder UWP / Edge PWA apps
-            if (ShellLinkResolver.IsShellAppPath(s) || ShellLinkResolver.IsWebUrl(s))
+            // Fallback name match for known shell:AppsFolder UWP / Edge PWA / Orbit built-in apps
+            if (ShellLinkResolver.IsShellAppPath(s) || ShellLinkResolver.IsWebUrl(s) || s.StartsWith("orbit://", StringComparison.OrdinalIgnoreCase))
             {
+                if (string.Equals(n, "Bluetooth", StringComparison.OrdinalIgnoreCase)) return "bluetooth";
                 if (string.Equals(n, "Settings", StringComparison.OrdinalIgnoreCase)) return "settings";
                 if (string.Equals(n, "Calculator", StringComparison.OrdinalIgnoreCase)) return "calculator";
                 if (string.Equals(n, "Calendar", StringComparison.OrdinalIgnoreCase)) return "calendar";
@@ -183,6 +186,7 @@ namespace OrbitLauncher.Services
             using (DrawingContext dc = visual.RenderOpen())
             {
                 if (key == "settings") DrawSettings(dc);
+                else if (key == "bluetooth") DrawBluetooth(dc);
                 else if (key == "calculator") DrawCalculator(dc);
                 else if (key == "calendar") DrawCalendar(dc);
                 else if (key == "camera") DrawCamera(dc);
@@ -806,6 +810,36 @@ namespace OrbitLauncher.Services
             // Crisp white chalk piece resting at bottom-right of board
             dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(55, 0, 0, 0)), null, new Rect(55, 69.5, 17, 5), 2, 2);
             dc.DrawRoundedRectangle(Brushes.White, null, new Rect(55, 68, 17, 4.8), 1.8, 1.8);
+        }
+
+        private static void DrawBluetooth(DrawingContext dc)
+        {
+            DrawSquircleBase(dc, Color.FromRgb(56, 190, 252), Color.FromRgb(16, 98, 218), Color.FromArgb(170, 175, 232, 255));
+
+            // Soft luminous halo behind Bluetooth rune
+            RadialGradientBrush aura = new RadialGradientBrush(
+                Color.FromArgb(85, 224, 246, 255),
+                Color.FromArgb(0, 56, 190, 252));
+            dc.DrawEllipse(aura, null, new Point(48, 48), 24, 24);
+
+            // Symmetric geometric Bluetooth rune
+            StreamGeometry rune = new StreamGeometry();
+            using (StreamGeometryContext g = rune.Open())
+            {
+                g.BeginFigure(new Point(35, 36), false, false);
+                g.LineTo(new Point(61, 59), true, false);
+                g.LineTo(new Point(48, 72), true, false);
+                g.LineTo(new Point(48, 24), true, false);
+                g.LineTo(new Point(61, 37), true, false);
+                g.LineTo(new Point(35, 60), true, false);
+            }
+            Pen runePen = new Pen(Brushes.White, 4.4)
+            {
+                StartLineCap = PenLineCap.Round,
+                EndLineCap = PenLineCap.Round,
+                LineJoin = PenLineJoin.Round
+            };
+            dc.DrawGeometry(null, runePen, rune);
         }
 
         private static void DrawArcCompat(DrawingContext dc, Pen pen, Point start, Point end, double radius, bool upwardArc)

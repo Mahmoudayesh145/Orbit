@@ -39,6 +39,8 @@
     <Reference Include="System" />
     <Reference Include="System.Core" />
     <Reference Include="System.Drawing" />
+    <Reference Include="System.Runtime" />
+    <Reference Include="System.Runtime.InteropServices.WindowsRuntime" />
     <Reference Include="System.Runtime.Serialization" />
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Xml" />
@@ -46,6 +48,14 @@
     <Reference Include="WindowsBase" />
     <Reference Include="PresentationCore" />
     <Reference Include="PresentationFramework" />
+    <Reference Include="Windows.Foundation">
+      <HintPath>C:\Windows\System32\WinMetadata\Windows.Foundation.winmd</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="Windows.Devices">
+      <HintPath>C:\Windows\System32\WinMetadata\Windows.Devices.winmd</HintPath>
+      <Private>False</Private>
+    </Reference>
   </ItemGroup>
   <ItemGroup>
     <None Include="App.config" />
@@ -88,6 +98,7 @@
     <Compile Include="src\Services\SystemAppIconService.cs" />
     <Compile Include="src\Services\SystemPowerService.cs" />
     <Compile Include="src\Services\RunningAppsService.cs" />
+    <Compile Include="src\Services\BluetoothService.cs" />
     <Compile Include="src\Services\AppLauncherService.cs" />
     <Compile Include="src\Services\WindowPositioningService.cs" />
     <Compile Include="src\Services\IconAssetService.cs" />

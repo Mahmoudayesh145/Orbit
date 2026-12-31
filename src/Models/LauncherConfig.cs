@@ -56,5 +56,8 @@ namespace OrbitLauncher.Models
 
         [DataMember(Order = 9)]
         public List<AppEntry> Apps { get; set; }
+
+        [DataMember(Order = 10)]
+        public bool HasSeededBluetoothTool { get; set; }
     }
 }
