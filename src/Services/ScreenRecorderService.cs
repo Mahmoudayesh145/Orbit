@@ -979,15 +979,13 @@ namespace OrbitLauncher.Services
                     if (ii.hbmColor != IntPtr.Zero) NativeMethods.DeleteObject(ii.hbmColor);
                 }
 
-                IntPtr hdc = g.GetHdc();
-                try
+                int drawX = mappedX - hotX;
+                int drawY = mappedY - hotY;
+                using (Icon cursorIcon = Icon.FromHandle(ci.hCursor))
                 {
-                    return NativeMethods.DrawIconEx(hdc, mappedX - hotX, mappedY - hotY, ci.hCursor, 0, 0, 0, IntPtr.Zero, 0x0003);
+                    g.DrawIcon(cursorIcon, drawX, drawY);
                 }
-                finally
-                {
-                    g.ReleaseHdc(hdc);
-                }
+                return true;
             }
             catch
             {
@@ -1052,14 +1050,9 @@ namespace OrbitLauncher.Services
                     if (ii.hbmColor != IntPtr.Zero) NativeMethods.DeleteObject(ii.hbmColor);
                 }
 
-                IntPtr hdc = g.GetHdc();
-                try
+                using (Icon cursorIcon = Icon.FromHandle(ci.hCursor))
                 {
-                    NativeMethods.DrawIconEx(hdc, drawX, drawY, ci.hCursor, 0, 0, 0, IntPtr.Zero, 0x0003);
-                }
-                finally
-                {
-                    g.ReleaseHdc(hdc);
+                    g.DrawIcon(cursorIcon, drawX, drawY);
                 }
             }
             catch

@@ -24,6 +24,7 @@ namespace OrbitLauncher.Services
         public const string InternalBluetoothUri = "orbit://bluetooth";
         public const string InternalRecorderUri = "orbit://recorder";
         public const string InternalGameBarUri = "orbit://gamebar";
+        public const string InternalRecycleBinUri = "orbit://recyclebin";
 
         public static bool IsInternalToolUri(string path)
         {
@@ -51,6 +52,10 @@ namespace OrbitLauncher.Services
                 else if (IsUriMatch(entry.SourcePath, InternalGameBarUri) || IsUriMatch(entry.TargetPath, InternalGameBarUri))
                 {
                     entry.StatusHint = "Xbox Game Bar Overlay (Win+G)";
+                }
+                else if (IsUriMatch(entry.SourcePath, InternalRecycleBinUri) || IsUriMatch(entry.TargetPath, InternalRecycleBinUri))
+                {
+                    entry.StatusHint = "Windows Recycle Bin";
                 }
                 else
                 {
@@ -189,6 +194,10 @@ namespace OrbitLauncher.Services
                     if (IsUriMatch(entry.SourcePath, InternalGameBarUri) || IsUriMatch(entry.TargetPath, InternalGameBarUri))
                     {
                         return OpenGameBarOverlay();
+                    }
+                    if (IsUriMatch(entry.SourcePath, InternalRecycleBinUri) || IsUriMatch(entry.TargetPath, InternalRecycleBinUri))
+                    {
+                        return OpenRecycleBinFolder();
                     }
                     return new LaunchOutcome { Success = true };
                 }
@@ -370,6 +379,28 @@ namespace OrbitLauncher.Services
                         Message = string.Format("Could not open Xbox Game Bar (Win+G): {0}", ex.Message)
                     };
                 }
+            }
+        }
+
+        public static LaunchOutcome OpenRecycleBinFolder()
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = "explorer.exe",
+                    Arguments = "shell:RecycleBinFolder",
+                    UseShellExecute = true
+                });
+                return new LaunchOutcome { Success = true };
+            }
+            catch (Exception ex)
+            {
+                return new LaunchOutcome
+                {
+                    Success = false,
+                    Message = string.Format("Could not open Recycle Bin: {0}", ex.Message)
+                };
             }
         }
     }

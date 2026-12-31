@@ -25,6 +25,7 @@ namespace OrbitLauncher.Services
             new KeyValuePair<string, string>("bluetooth", "Bluetooth"),
             new KeyValuePair<string, string>("screenrecord", "Screen Recorder"),
             new KeyValuePair<string, string>("gamebar", "Game Bar (Win+G)"),
+            new KeyValuePair<string, string>("recyclebin", "Recycle Bin"),
             new KeyValuePair<string, string>("calculator", "Calculator"),
             new KeyValuePair<string, string>("calendar", "Calendar"),
             new KeyValuePair<string, string>("camera", "Camera"),
@@ -57,6 +58,7 @@ namespace OrbitLauncher.Services
             if (ContainsIgnoreCase(s, "orbit://bluetooth") || ContainsIgnoreCase(s, "ms-settings:bluetooth")) return "bluetooth";
             if (ContainsIgnoreCase(s, "orbit://recorder")) return "screenrecord";
             if (ContainsIgnoreCase(s, "orbit://gamebar") || ContainsIgnoreCase(s, "XboxGamingOverlay") || ContainsIgnoreCase(s, "ms-gamebar")) return "gamebar";
+            if (ContainsIgnoreCase(s, "orbit://recyclebin") || ContainsIgnoreCase(s, "RecycleBinFolder")) return "recyclebin";
             if (ContainsIgnoreCase(s, "immersivecontrolpanel")) return "settings";
             if (ContainsIgnoreCase(s, "WindowsCalculator")) return "calculator";
             if (ContainsIgnoreCase(s, "windowslive.calendar")) return "calendar";
@@ -83,6 +85,7 @@ namespace OrbitLauncher.Services
                 if (string.Equals(n, "Bluetooth", StringComparison.OrdinalIgnoreCase)) return "bluetooth";
                 if (ContainsIgnoreCase(n, "Screen Recorder") || ContainsIgnoreCase(n, "Screen Share")) return "screenrecord";
                 if (ContainsIgnoreCase(n, "Game Bar") || ContainsIgnoreCase(n, "Win+G")) return "gamebar";
+                if (ContainsIgnoreCase(n, "Recycle Bin")) return "recyclebin";
                 if (string.Equals(n, "Settings", StringComparison.OrdinalIgnoreCase)) return "settings";
                 if (string.Equals(n, "Calculator", StringComparison.OrdinalIgnoreCase)) return "calculator";
                 if (string.Equals(n, "Calendar", StringComparison.OrdinalIgnoreCase)) return "calendar";
@@ -195,6 +198,7 @@ namespace OrbitLauncher.Services
                 else if (key == "bluetooth") DrawBluetooth(dc);
                 else if (key == "screenrecord") DrawScreenRecord(dc);
                 else if (key == "gamebar") DrawGameBar(dc);
+                else if (key == "recyclebin") DrawRecycleBin(dc);
                 else if (key == "calculator") DrawCalculator(dc);
                 else if (key == "calendar") DrawCalendar(dc);
                 else if (key == "camera") DrawCamera(dc);
@@ -949,6 +953,87 @@ namespace OrbitLauncher.Services
 
             // Top glowing overlay pill ("G" / guide indicator)
             dc.DrawEllipse(new SolidColorBrush(Color.FromRgb(16, 152, 112)), null, new Point(48, 41), 3.2, 3.2);
+        }
+
+        private static void DrawRecycleBin(DrawingContext dc)
+        {
+            // Translucent frosted glass Recycle Bin directly on transparent icon canvas (zero white/solid box)
+            // Outer bin body silhouette (tapered trapezoid)
+            StreamGeometry binBody = new StreamGeometry();
+            using (StreamGeometryContext g = binBody.Open())
+            {
+                g.BeginFigure(new Point(25, 29), true, true);
+                g.LineTo(new Point(71, 29), true, false);
+                g.LineTo(new Point(65, 81), true, false);
+                g.BezierTo(new Point(64.5, 85), new Point(61.5, 87), new Point(57.5, 87), true, false);
+                g.LineTo(new Point(38.5, 87), true, false);
+                g.BezierTo(new Point(34.5, 87), new Point(31.5, 85), new Point(31, 81), true, false);
+                g.Close();
+            }
+
+            LinearGradientBrush bodyGrad = new LinearGradientBrush(
+                Color.FromArgb(245, 226, 240, 250),
+                Color.FromArgb(235, 134, 174, 204),
+                125);
+            dc.DrawGeometry(
+                bodyGrad,
+                new Pen(new SolidColorBrush(Color.FromArgb(200, 189, 230, 252)), 2.0),
+                binBody);
+
+            // Subtle inner dark glass depth & vertical ribbing
+            StreamGeometry innerGlass = new StreamGeometry();
+            using (StreamGeometryContext g = innerGlass.Open())
+            {
+                g.BeginFigure(new Point(29.5, 33), true, true);
+                g.LineTo(new Point(66.5, 33), true, false);
+                g.LineTo(new Point(61.5, 79), true, false);
+                g.LineTo(new Point(34.5, 79), true, false);
+                g.Close();
+            }
+            dc.DrawGeometry(
+                new LinearGradientBrush(Color.FromArgb(115, 24, 42, 66), Color.FromArgb(65, 12, 24, 42), 90),
+                null,
+                innerGlass);
+
+            // Clean lid handle & metallic rim
+            dc.DrawRoundedRectangle(
+                null,
+                new Pen(new SolidColorBrush(Color.FromRgb(220, 240, 252)), 3.2),
+                new Rect(39, 13, 18, 9),
+                3.5,
+                3.5);
+            LinearGradientBrush lidGrad = new LinearGradientBrush(
+                Color.FromRgb(242, 248, 255),
+                Color.FromRgb(160, 198, 224),
+                90);
+            dc.DrawRoundedRectangle(
+                lidGrad,
+                new Pen(new SolidColorBrush(Color.FromArgb(180, 96, 136, 168)), 1.6),
+                new Rect(20, 20, 56, 9),
+                4.5,
+                4.5);
+
+            // Vibrant baby-blue / aqua recycle triangle emblem in center of glass bin
+            Pen recyclePen = new Pen(new SolidColorBrush(Color.FromRgb(118, 214, 255)), 3.6)
+            {
+                StartLineCap = PenLineCap.Round,
+                EndLineCap = PenLineCap.Round,
+                LineJoin = PenLineJoin.Round
+            };
+            // Top-right curved chevron arrow
+            DrawArcCompat(dc, recyclePen, new Point(41, 46), new Point(57, 50), 12, true);
+            dc.DrawLine(recyclePen, new Point(53, 50.5), new Point(57.5, 50.5));
+            dc.DrawLine(recyclePen, new Point(57.5, 45.5), new Point(57.5, 50.5));
+
+            // Bottom-right chevron arrow
+            DrawArcCompat(dc, recyclePen, new Point(58, 56), new Point(47, 68), 12, true);
+            dc.DrawLine(recyclePen, new Point(50, 64.5), new Point(46.5, 68));
+            dc.DrawLine(recyclePen, new Point(50.5, 70), new Point(46.5, 68));
+
+            // Left chevron arrow
+            DrawArcCompat(dc, recyclePen, new Point(41, 67), new Point(37.5, 52), 12, true);
+            dc.DrawLine(recyclePen, new Point(35.5, 55.5), new Point(37.5, 51.5));
+            dc.DrawLine(recyclePen, new Point(41.5, 54.5), new Point(37.5, 51.5));
         }
 
         private static void DrawArcCompat(DrawingContext dc, Pen pen, Point start, Point end, double radius, bool upwardArc)

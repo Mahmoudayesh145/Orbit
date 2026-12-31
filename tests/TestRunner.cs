@@ -543,6 +543,8 @@ namespace OrbitLauncher.Tests
                 "Expected orbit://recorder to register as internal URI.");
             Assert(AppLauncherService.IsInternalToolUri(AppLauncherService.InternalGameBarUri),
                 "Expected orbit://gamebar to register as internal URI.");
+            Assert(AppLauncherService.IsInternalToolUri(AppLauncherService.InternalRecycleBinUri),
+                "Expected orbit://recyclebin to register as internal URI.");
 
             BitmapSource recIcon = SystemAppIconService.GetPresetIcon("screenrecord");
             Assert(recIcon != null && recIcon.PixelWidth == 96, "Expected 96x96 Screen Recorder preset icon.");
@@ -550,10 +552,15 @@ namespace OrbitLauncher.Tests
             BitmapSource gbIcon = SystemAppIconService.GetPresetIcon("gamebar");
             Assert(gbIcon != null && gbIcon.PixelWidth == 96, "Expected 96x96 Game Bar preset icon.");
 
+            BitmapSource rbIcon = SystemAppIconService.GetPresetIcon("recyclebin");
+            Assert(rbIcon != null && rbIcon.PixelWidth == 96 && rbIcon.PixelHeight == 96, "Expected 96x96 Recycle Bin preset icon.");
+
             Assert(string.Equals(SystemAppIconService.MatchPresetKey(AppLauncherService.InternalRecorderUri, "Screen Recorder"), "screenrecord", StringComparison.Ordinal),
                 "Unexpected preset key for orbit://recorder.");
             Assert(string.Equals(SystemAppIconService.MatchPresetKey(AppLauncherService.InternalGameBarUri, "Game Bar (Win+G)"), "gamebar", StringComparison.Ordinal),
                 "Unexpected preset key for orbit://gamebar.");
+            Assert(string.Equals(SystemAppIconService.MatchPresetKey(AppLauncherService.InternalRecycleBinUri, "Recycle Bin"), "recyclebin", StringComparison.Ordinal),
+                "Unexpected preset key for orbit://recyclebin.");
 
             AppEntry recEntry = new AppEntry
             {
@@ -567,10 +574,18 @@ namespace OrbitLauncher.Tests
                 SourcePath = AppLauncherService.InternalGameBarUri,
                 TargetPath = AppLauncherService.InternalGameBarUri
             };
+            AppEntry rbEntry = new AppEntry
+            {
+                Name = "Recycle Bin",
+                SourcePath = AppLauncherService.InternalRecycleBinUri,
+                TargetPath = AppLauncherService.InternalRecycleBinUri
+            };
             Assert(AppLauncherService.ValidateAvailability(recEntry) && !recEntry.IsMissing,
                 "Expected orbit://recorder entry to validate cleanly.");
             Assert(AppLauncherService.ValidateAvailability(gbEntry) && !gbEntry.IsMissing,
                 "Expected orbit://gamebar entry to validate cleanly.");
+            Assert(AppLauncherService.ValidateAvailability(rbEntry) && !rbEntry.IsMissing,
+                "Expected orbit://recyclebin entry to validate cleanly.");
 
             List<AudioInputDeviceInfo> mics = MicrophoneService.EnumerateMicrophones();
             Assert(mics != null, "Expected non-null microphone list.");

@@ -458,6 +458,13 @@ namespace OrbitLauncher.Views
                     ShellPath = AppLauncherService.InternalGameBarUri,
                     Icon = SystemAppIconService.GetPresetIcon("gamebar") ?? IconAssetService.GetFallbackAppIcon()
                 });
+                items.Add(new InstalledAppPickItem
+                {
+                    Name = "Recycle Bin",
+                    AppId = AppLauncherService.InternalRecycleBinUri,
+                    ShellPath = AppLauncherService.InternalRecycleBinUri,
+                    Icon = SystemAppIconService.GetPresetIcon("recyclebin") ?? IconAssetService.GetFallbackAppIcon()
+                });
                 for (int i = 0; i < raw.Count; i++)
                 {
                     items.Add(new InstalledAppPickItem
@@ -777,6 +784,36 @@ namespace OrbitLauncher.Views
                 }
 
                 _config.HasSeededCaptureTools = true;
+                upgradedAny = true;
+            }
+
+            if (!_config.HasSeededRecycleBinTool)
+            {
+                bool hasRecycle = _config.Apps.Any(delegate(AppEntry a)
+                {
+                    return AppLauncherService.IsUriMatch(a.SourcePath, AppLauncherService.InternalRecycleBinUri) ||
+                           AppLauncherService.IsUriMatch(a.TargetPath, AppLauncherService.InternalRecycleBinUri);
+                });
+                if (!hasRecycle)
+                {
+                    BitmapSource rbIcon = SystemAppIconService.GetPresetIcon("recyclebin");
+                    AppEntry rbEntry = new AppEntry
+                    {
+                        Name = "Recycle Bin",
+                        SourcePath = AppLauncherService.InternalRecycleBinUri,
+                        TargetPath = AppLauncherService.InternalRecycleBinUri,
+                        Arguments = string.Empty,
+                        WorkingDirectory = string.Empty,
+                        Category = string.Empty,
+                        Order = _config.Apps.Count,
+                        IconImage = rbIcon,
+                        IconSource = "modern-system"
+                    };
+                    if (rbIcon != null) rbEntry.IconFileName = _store.SaveIcon(rbEntry.Id, rbIcon);
+                    _config.Apps.Add(rbEntry);
+                }
+
+                _config.HasSeededRecycleBinTool = true;
                 upgradedAny = true;
             }
 
@@ -1299,6 +1336,24 @@ namespace OrbitLauncher.Views
                     if (!gbOutcome.Success && !gbOutcome.Cancelled)
                     {
                         ShowMissingAlert(null, gbOutcome.Message);
+                    }
+                    return;
+                }
+
+                if (AppLauncherService.IsUriMatch(entry.SourcePath, AppLauncherService.InternalRecycleBinUri) ||
+                    AppLauncherService.IsUriMatch(entry.TargetPath, AppLauncherService.InternalRecycleBinUri))
+                {
+                    LaunchOutcome rbOutcome = AppLauncherService.Launch(entry, false);
+                    if (rbOutcome.Success)
+                    {
+                        if (_config.CollapseOnLaunch)
+                        {
+                            CollapseWithDelay(false, tileBorder != null ? 95 : 0);
+                        }
+                    }
+                    else if (!rbOutcome.Cancelled)
+                    {
+                        ShowMissingAlert(null, rbOutcome.Message);
                     }
                     return;
                 }

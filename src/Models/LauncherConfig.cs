@@ -62,5 +62,8 @@ namespace OrbitLauncher.Models
 
         [DataMember(Order = 11)]
         public bool HasSeededCaptureTools { get; set; }
+
+        [DataMember(Order = 12)]
+        public bool HasSeededRecycleBinTool { get; set; }
     }
 }
