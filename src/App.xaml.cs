@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Windows;
+using System.Windows.Media.Animation;
 using Microsoft.Win32;
 using OrbitLauncher.Models;
 using OrbitLauncher.Services;
@@ -27,6 +28,16 @@ namespace OrbitLauncher
         protected override void OnStartup(StartupEventArgs e)
         {
             base.OnStartup(e);
+
+            try
+            {
+                Timeline.DesiredFrameRateProperty.OverrideMetadata(
+                    typeof(Timeline),
+                    new FrameworkPropertyMetadata { DefaultValue = 120 });
+            }
+            catch
+            {
+            }
 
             DispatcherUnhandledException += delegate(object sender, System.Windows.Threading.DispatcherUnhandledExceptionEventArgs args)
             {

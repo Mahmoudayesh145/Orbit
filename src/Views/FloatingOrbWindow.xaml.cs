@@ -30,7 +30,7 @@ namespace OrbitLauncher.Views
 
         private Point _mouseDownScreenPt;
         private Point _dragStartCenterPx;
-        private DispatcherTimer _glideTimer;
+        private EventHandler _glideHandler;
 
         public event Action OrbClicked;
         public event Action DragStarted;
@@ -108,19 +108,15 @@ namespace OrbitLauncher.Views
             }
 
             DateTime startTime = DateTime.UtcNow;
-            double totalMs = Math.Max(120.0, durationMs);
-            _glideTimer = new DispatcherTimer(DispatcherPriority.Render)
-            {
-                Interval = TimeSpan.FromMilliseconds(15)
-            };
-            _glideTimer.Tick += delegate
+            double totalMs = Math.Max(160.0, durationMs);
+            _glideHandler = delegate
             {
                 double elapsed = (DateTime.UtcNow - startTime).TotalMilliseconds;
                 double t = Math.Min(1.0, elapsed / totalMs);
-                // Smooth cubic ease-in-out
+                // Smooth quartic ease-in-out locked to DWM VSync
                 double eased = t < 0.5
-                    ? 4.0 * t * t * t
-                    : 1.0 - Math.Pow(-2.0 * t + 2.0, 3.0) / 2.0;
+                    ? 8.0 * t * t * t * t
+                    : 1.0 - Math.Pow(-2.0 * t + 2.0, 4.0) / 2.0;
 
                 _centerXPx = startX + (target.X - startX) * eased;
                 _centerYPx = startY + (target.Y - startY) * eased;
@@ -129,20 +125,20 @@ namespace OrbitLauncher.Views
                 if (t >= 1.0)
                 {
                     StopGlideAnimation();
-                    AnimateOrbScale(_isHovered ? 1.09 : 1.0, 220, true);
+                    AnimateOrbScale(_isHovered ? 1.08 : 1.0, 260, true);
                     PlayOrbPulseWave();
                 }
             };
-            AnimateOrbScale(1.10, 140, false);
-            _glideTimer.Start();
+            AnimateOrbScale(1.09, 180, false);
+            CompositionTarget.Rendering += _glideHandler;
         }
 
         private void StopGlideAnimation()
         {
-            if (_glideTimer != null)
+            if (_glideHandler != null)
             {
-                _glideTimer.Stop();
-                _glideTimer = null;
+                CompositionTarget.Rendering -= _glideHandler;
+                _glideHandler = null;
             }
         }
 
@@ -185,11 +181,12 @@ namespace OrbitLauncher.Views
         {
             _isExpanded = expanded;
 
+            QuarticEase easeOut = new QuarticEase { EasingMode = EasingMode.EaseOut };
             DoubleAnimation ringAnim = new DoubleAnimation
             {
                 To = expanded ? 1.0 : 0.0,
-                Duration = TimeSpan.FromMilliseconds(200),
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                Duration = TimeSpan.FromMilliseconds(240),
+                EasingFunction = easeOut
             };
             ActiveGlowRing.BeginAnimation(OpacityProperty, ringAnim);
 
@@ -197,8 +194,8 @@ namespace OrbitLauncher.Views
             DoubleAnimation rotAnim = new DoubleAnimation
             {
                 To = targetAngle,
-                Duration = TimeSpan.FromMilliseconds(260),
-                EasingFunction = new BackEase { Amplitude = 0.35, EasingMode = EasingMode.EaseOut }
+                Duration = TimeSpan.FromMilliseconds(300),
+                EasingFunction = easeOut
             };
             GlyphRotate.BeginAnimation(RotateTransform.AngleProperty, rotAnim);
 
@@ -218,8 +215,8 @@ namespace OrbitLauncher.Views
             ClickPulseScale.ScaleX = 0.96;
             ClickPulseScale.ScaleY = 0.96;
 
-            CubicEase easeOut = new CubicEase { EasingMode = EasingMode.EaseOut };
-            TimeSpan dur = TimeSpan.FromMilliseconds(360);
+            QuarticEase easeOut = new QuarticEase { EasingMode = EasingMode.EaseOut };
+            TimeSpan dur = TimeSpan.FromMilliseconds(420);
 
             ClickPulseRing.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, dur) { EasingFunction = easeOut });
             ClickPulseScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.42, dur) { EasingFunction = easeOut });
@@ -256,10 +253,10 @@ namespace OrbitLauncher.Views
             }
         }
 
-        private void AnimateOrbScale(double scale, int durationMs, bool useSpring)
+        private void AnimateOrbScale(double scale, int durationMs, bool useGentleDecel)
         {
-            IEasingFunction ease = useSpring
-                ? (IEasingFunction)new BackEase { Amplitude = 0.4, EasingMode = EasingMode.EaseOut }
+            IEasingFunction ease = useGentleDecel
+                ? (IEasingFunction)new QuarticEase { EasingMode = EasingMode.EaseOut }
                 : new CubicEase { EasingMode = EasingMode.EaseOut };
 
             TimeSpan dur = TimeSpan.FromMilliseconds(durationMs);
@@ -269,15 +266,15 @@ namespace OrbitLauncher.Views
 
         private void AnimateHoverVisuals(bool hovered)
         {
-            CubicEase ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-            TimeSpan dur = TimeSpan.FromMilliseconds(hovered ? 190 : 170);
+            QuarticEase ease = new QuarticEase { EasingMode = EasingMode.EaseOut };
+            TimeSpan dur = TimeSpan.FromMilliseconds(hovered ? 240 : 220);
 
             HoverAuraRing.BeginAnimation(OpacityProperty, new DoubleAnimation(hovered ? 0.9 : 0.0, dur) { EasingFunction = ease });
             HoverAuraScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(hovered ? 1.06 : 0.85, dur) { EasingFunction = ease });
             HoverAuraScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(hovered ? 1.06 : 0.85, dur) { EasingFunction = ease });
             OrbHoverInnerGlow.BeginAnimation(OpacityProperty, new DoubleAnimation(hovered ? 1.0 : 0.0, dur) { EasingFunction = ease });
 
-            double glyphTargetScale = hovered ? 1.12 : 1.0;
+            double glyphTargetScale = hovered ? 1.11 : 1.0;
             GlyphScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(glyphTargetScale, dur) { EasingFunction = ease });
             GlyphScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(glyphTargetScale, dur) { EasingFunction = ease });
 
@@ -285,9 +282,9 @@ namespace OrbitLauncher.Views
             {
                 GlyphRotate.BeginAnimation(
                     RotateTransform.AngleProperty,
-                    new DoubleAnimation(hovered ? 12.0 : 0.0, TimeSpan.FromMilliseconds(220))
+                    new DoubleAnimation(hovered ? 12.0 : 0.0, TimeSpan.FromMilliseconds(260))
                     {
-                        EasingFunction = new BackEase { Amplitude = 0.3, EasingMode = EasingMode.EaseOut }
+                        EasingFunction = ease
                     });
             }
         }
@@ -297,7 +294,7 @@ namespace OrbitLauncher.Views
             _isHovered = true;
             if (!_isPressed)
             {
-                AnimateOrbScale(1.09, 200, true);
+                AnimateOrbScale(1.08, 240, true);
                 AnimateHoverVisuals(true);
             }
         }
@@ -307,7 +304,7 @@ namespace OrbitLauncher.Views
             _isHovered = false;
             if (!_isPressed && !_isDragging)
             {
-                AnimateOrbScale(1.0, 180, false);
+                AnimateOrbScale(1.0, 220, false);
                 AnimateHoverVisuals(false);
             }
         }
@@ -367,7 +364,7 @@ namespace OrbitLauncher.Views
                 {
                     _isDragging = true;
                     OrbShell.Cursor = Cursors.SizeAll;
-                    AnimateOrbScale(1.12, 130, true);
+                    AnimateOrbScale(1.10, 150, true);
                     StartDragAura();
 
                     Action dragHandler = DragStarted;
@@ -405,7 +402,7 @@ namespace OrbitLauncher.Views
             }
 
             OrbShell.Cursor = Cursors.Hand;
-            AnimateOrbScale(_isHovered ? 1.09 : 1.0, 240, true);
+            AnimateOrbScale(_isHovered ? 1.08 : 1.0, 240, true);
             AnimateHoverVisuals(_isHovered);
 
             if (wasDragging)
