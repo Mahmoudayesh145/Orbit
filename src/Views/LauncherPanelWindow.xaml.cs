@@ -91,6 +91,11 @@ namespace OrbitLauncher.Views
         }
 
         public LauncherPanelWindow(ConfigStore store, LauncherConfig config)
+            : this(store, config, false)
+        {
+        }
+
+        public LauncherPanelWindow(ConfigStore store, LauncherConfig config, bool deferInitialRefresh)
         {
             _store = store;
             _config = config;
@@ -104,6 +109,14 @@ namespace OrbitLauncher.Views
             SourceInitialized += OnSourceInitialized;
             Closed += delegate { UninstallOutsideClickHook(); };
 
+            if (!deferInitialRefresh)
+            {
+                WarmUpEntries();
+            }
+        }
+
+        public void WarmUpEntries()
+        {
             RefreshAllEntriesState();
             RebuildCategoryBar();
             ApplyCategoryFilter();

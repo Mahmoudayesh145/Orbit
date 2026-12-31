@@ -260,6 +260,23 @@ namespace OrbitLauncher.Views
                     committed(_centerXPx, _centerYPx);
                 }
             }
+            EnsureTopmostNoActivate();
+        }
+
+        public void EnsureTopmostNoActivate()
+        {
+            IntPtr hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd != IntPtr.Zero)
+            {
+                NativeMethods.SetWindowPos(
+                    hwnd,
+                    NativeMethods.HWND_TOPMOST,
+                    0,
+                    0,
+                    0,
+                    0,
+                    NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE);
+            }
             Topmost = true;
         }
 

@@ -79,13 +79,24 @@ Set-ItemProperty -Path $uninstallKey -Name "NoRepair" -Value 1 -Type DWord
 $uninstallCmd = "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$installDir\uninstall.ps1`""
 Set-ItemProperty -Path $uninstallKey -Name "UninstallString" -Value $uninstallCmd
 
-# If autostart was already enabled, update its path to the installed binary
+# If autostart was already enabled (in Run key or saved config), update command and StartupApproved bytes
 $runKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
-if (Test-Path $runKey) {
-    $existingRun = (Get-ItemProperty -Path $runKey -Name "OrbitLauncher" -ErrorAction SilentlyContinue).OrbitLauncher
-    if ($existingRun) {
-        Set-ItemProperty -Path $runKey -Name "OrbitLauncher" -Value "`"$installedExe`""
-    }
+$approvedKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
+$configPath = Join-Path $env:LOCALAPPDATA "OrbitLauncher\config.json"
+$configWantsStartup = $false
+if (Test-Path $configPath) {
+    try {
+        $cfgJson = Get-Content -Path $configPath -Raw | ConvertFrom-Json
+        if ($cfgJson.StartWithWindows -eq $true) { $configWantsStartup = $true }
+    } catch { }
+}
+$existingRun = if (Test-Path $runKey) { (Get-ItemProperty -Path $runKey -Name "OrbitLauncher" -ErrorAction SilentlyContinue).OrbitLauncher } else { $null }
+if ($existingRun -or $configWantsStartup) {
+    New-Item -Path $runKey -Force | Out-Null
+    Set-ItemProperty -Path $runKey -Name "OrbitLauncher" -Value "`"$installedExe`" --startup"
+    New-Item -Path $approvedKey -Force | Out-Null
+    $approvedBytes = [byte[]](0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00)
+    Set-ItemProperty -Path $approvedKey -Name "OrbitLauncher" -Value $approvedBytes -Type Binary
 }
 
 # Notify Windows Shell to refresh Start Menu & icon caches for instant Search visibility

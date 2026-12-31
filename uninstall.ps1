@@ -21,6 +21,10 @@ $runKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
 if (Test-Path $runKey) {
     Remove-ItemProperty -Path $runKey -Name "OrbitLauncher" -ErrorAction SilentlyContinue
 }
+$approvedKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
+if (Test-Path $approvedKey) {
+    Remove-ItemProperty -Path $approvedKey -Name "OrbitLauncher" -ErrorAction SilentlyContinue
+}
 
 $installDir = Join-Path $env:LOCALAPPDATA "Programs\OrbitLauncher"
 if (Test-Path $installDir) {

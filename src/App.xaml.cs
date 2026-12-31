@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Media.Animation;
+using System.Windows.Threading;
 using Microsoft.Win32;
 using OrbitLauncher.Models;
 using OrbitLauncher.Services;
@@ -24,10 +25,25 @@ namespace OrbitLauncher
         private Forms.NotifyIcon _trayIcon;
         private Forms.ToolStripMenuItem _trayShowHideOrbItem;
         private Forms.ToolStripMenuItem _trayAutostartItem;
+        private DispatcherTimer _startupStabilizeTimer;
+        private int _startupStabilizeCount;
+        private bool _launchedAtWindowsStartup;
 
         protected override void OnStartup(StartupEventArgs e)
         {
             base.OnStartup(e);
+
+            if (e != null && e.Args != null)
+            {
+                for (int i = 0; i < e.Args.Length; i++)
+                {
+                    if (string.Equals(e.Args[i], "--startup", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _launchedAtWindowsStartup = true;
+                        break;
+                    }
+                }
+            }
 
             try
             {
@@ -70,24 +86,55 @@ namespace OrbitLauncher
             _store = new ConfigStore();
             _config = _store.Load();
 
-            // Keep saved autostart setting synchronized with actual registry state.
+            // Keep saved autostart setting synchronized with actual registry + StartupApproved state.
             bool actualAutostart = StartupService.IsEnabled();
             if (_config.StartWithWindows != actualAutostart)
             {
                 _config.StartWithWindows = actualAutostart;
                 _store.Save(_config);
             }
+            else if (actualAutostart)
+            {
+                StartupService.EnsureCommandUpdated();
+            }
 
             InitializeWindows();
             InitializeTrayIcon();
+            StartOrbVisibilityStabilizer();
 
             SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+        }
+
+        private void StartOrbVisibilityStabilizer()
+        {
+            _startupStabilizeCount = 0;
+            _startupStabilizeTimer = new DispatcherTimer(DispatcherPriority.Background)
+            {
+                Interval = TimeSpan.FromMilliseconds(_launchedAtWindowsStartup ? 2000 : 1500)
+            };
+            _startupStabilizeTimer.Tick += delegate
+            {
+                _startupStabilizeCount++;
+                if (_orbWindow != null && _orbWindow.IsVisible)
+                {
+                    _orbWindow.EnsureVisibleOnValidMonitor();
+                    _orbWindow.EnsureTopmostNoActivate();
+                }
+                if (_trayIcon != null && !_trayIcon.Visible)
+                {
+                    _trayIcon.Visible = true;
+                }
+                if (_startupStabilizeCount >= 4)
+                {
+                    _startupStabilizeTimer.Stop();
+                }
+            };
+            _startupStabilizeTimer.Start();
         }
 
         private void InitializeWindows()
         {
             _orbWindow = new FloatingOrbWindow();
-            _panelWindow = new LauncherPanelWindow(_store, _config);
 
             List<MonitorInfoModel> monitors = WindowPositioningService.GetAllMonitors();
             Point initialCenter;
@@ -109,6 +156,14 @@ namespace OrbitLauncher
                 _config.HasSavedPosition = true;
                 _store.Save(_config);
             }
+
+            // Show ONLY the independent floating Orbit icon immediately (non-blocking) on startup.
+            _orbWindow.SetCenterPositionPx(initialCenter.X, initialCenter.Y);
+            _orbWindow.Show();
+            _orbWindow.SetCenterPositionPx(initialCenter.X, initialCenter.Y);
+            _orbWindow.EnsureTopmostNoActivate();
+
+            _panelWindow = new LauncherPanelWindow(_store, _config, true);
 
             _orbWindow.OrbClicked += ToggleLauncherPanel;
             _orbWindow.RunningAppsRequested += HandleRunningAppsRequested;
@@ -162,9 +217,13 @@ namespace OrbitLauncher
             _panelWindow.ResetPositionRequested += ResetOrbPosition;
             _panelWindow.ExitRequested += ExitApplication;
 
-            _orbWindow.SetCenterPositionPx(initialCenter.X, initialCenter.Y);
-            _orbWindow.Show();
-            _orbWindow.SetCenterPositionPx(initialCenter.X, initialCenter.Y);
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                if (_panelWindow != null)
+                {
+                    _panelWindow.WarmUpEntries();
+                }
+            }), DispatcherPriority.Background);
         }
 
         private void InitializeTrayIcon()
@@ -381,6 +440,11 @@ namespace OrbitLauncher
         protected override void OnExit(ExitEventArgs e)
         {
             SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+            if (_startupStabilizeTimer != null)
+            {
+                _startupStabilizeTimer.Stop();
+                _startupStabilizeTimer = null;
+            }
 
             if (_trayIcon != null)
             {

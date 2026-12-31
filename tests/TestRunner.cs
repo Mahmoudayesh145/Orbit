@@ -406,9 +406,22 @@ namespace OrbitLauncher.Tests
 
         private static void TestStartupToggleReadOnly()
         {
-            // Verify StartupService.IsEnabled() reads cleanly without throwing.
+            // Verify StartupService reads cleanly and formats startup command + StartupApproved bitmask accurately.
             bool state = StartupService.IsEnabled();
             Assert(state == true || state == false, "Startup check failed.");
+
+            string cmd = StartupService.BuildStartupCommand(@"C:\Apps\OrbitLauncher.exe");
+            Assert(string.Equals(cmd, "\"C:\\Apps\\OrbitLauncher.exe\" --startup", StringComparison.Ordinal),
+                "Unexpected startup command format: " + cmd);
+
+            Assert(StartupService.IsStartupApprovedBytesEnabled(new byte[] { 0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }),
+                "Expected 0x02 StartupApproved header to report enabled.");
+            Assert(StartupService.IsStartupApprovedBytesEnabled(new byte[] { 0x06, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }),
+                "Expected 0x06 StartupApproved header to report enabled.");
+            Assert(!StartupService.IsStartupApprovedBytesEnabled(new byte[] { 0x03, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }),
+                "Expected 0x03 StartupApproved header to report disabled.");
+            Assert(!StartupService.IsStartupApprovedBytesEnabled(new byte[] { 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }),
+                "Expected 0x01 StartupApproved header to report disabled.");
         }
 
         private static void TestSystemPowerCommandSpecs()
