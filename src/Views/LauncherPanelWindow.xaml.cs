@@ -1,0 +1,1568 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
+using Microsoft.Win32;
+using OrbitLauncher.Interop;
+using OrbitLauncher.Models;
+using OrbitLauncher.Services;
+
+namespace OrbitLauncher.Views
+{
+    /// <summary>
+    /// Expandable, minimalist dark application launcher panel positioned dynamically
+    /// adjacent to the floating orb across single or multiple monitors.
+    /// </summary>
+    public partial class LauncherPanelWindow : Window, INotifyPropertyChanged
+    {
+        private const double CardShadowMarginDip = 16.0;
+        private const double CardVisualWidthDip = 340.0;
+        private const string DragFormatApp = "OrbitLauncher_AppEntry";
+
+        private readonly ConfigStore _store;
+        private readonly LauncherConfig _config;
+        private readonly ObservableCollection<AppEntry> _visibleApps = new ObservableCollection<AppEntry>();
+
+        private bool _isExpanded;
+        private bool _isAnimatingOut;
+        private bool _isSettingsOpen;
+        private bool _isAddModeOpen;
+        private bool _isModalOrDragActive;
+        private bool _isTileContextMenuOpen;
+
+        private readonly ObservableCollection<InstalledAppPickItem> _filteredInstalledApps = new ObservableCollection<InstalledAppPickItem>();
+        private List<InstalledAppPickItem> _allInstalledAppsCache;
+        private bool _isLoadingInstalledApps;
+
+        private Point _tileMouseDownPoint;
+        private AppEntry _dragSourceEntry;
+        private Border _dragSourceBorder;
+        private bool _suppressNextTileClick;
+
+        private AppEntry _alertMissingEntry;
+        private PixelRect _lastOrbVisualRectPx;
+        private IntPtr _mouseHookHandle = IntPtr.Zero;
+        private NativeMethods.LowLevelMouseProc _mouseHookDelegate;
+
+        public event Action<bool> ExpandedChanged;
+        public event Action ResetPositionRequested;
+        public event Action ExitRequested;
+        public event PropertyChangedEventHandler PropertyChanged;
+
+        public bool IsExpanded { get { return _isExpanded; } }
+
+        public bool ShowLabels
+        {
+            get { return _config.ShowAppLabels; }
+        }
+
+        public LauncherPanelWindow(ConfigStore store, LauncherConfig config)
+        {
+            _store = store;
+            _config = config;
+
+            InitializeComponent();
+            DataContext = this;
+            AppsItemsControl.ItemsSource = _visibleApps;
+            InstalledAppsList.ItemsSource = _filteredInstalledApps;
+            SourceInitialized += OnSourceInitialized;
+            Closed += delegate { UninstallOutsideClickHook(); };
+
+            RefreshAllEntriesState();
+            RebuildCategoryBar();
+            ApplyCategoryFilter();
+        }
+
+        private void OnSourceInitialized(object sender, EventArgs e)
+        {
+            IntPtr hwnd = new WindowInteropHelper(this).Handle;
+            NativeMethods.ApplyExtendedStyle(hwnd, NativeMethods.WS_EX_TOOLWINDOW);
+        }
+
+        public void ExpandNearOrb(PixelRect orbVisualRectPx)
+        {
+            _lastOrbVisualRectPx = orbVisualRectPx;
+            _isAnimatingOut = false;
+            _isExpanded = true;
+            _isSettingsOpen = false;
+            _isAddModeOpen = false;
+            UpdateSettingsModeUi();
+
+            RefreshAllEntriesState();
+            ApplyCategoryFilter();
+            RebuildCategoryBar();
+
+            PanelPlacementResult placement = ComputeAndApplyPlacement(orbVisualRectPx);
+
+            PanelCard.RenderTransformOrigin = new Point(placement.TransformOriginX, placement.TransformOriginY);
+            PanelCard.Opacity = 0.0;
+            PanelScale.ScaleX = 0.88;
+            PanelScale.ScaleY = 0.88;
+            PanelTranslate.X = placement.SlideOffsetXPx;
+            PanelTranslate.Y = placement.SlideOffsetYPx;
+
+            if (!IsVisible)
+            {
+                Show();
+            }
+
+            ApplyWindowPhysicalPlacement(placement);
+
+            Topmost = true;
+            Activate();
+            IntPtr hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd != IntPtr.Zero)
+            {
+                NativeMethods.SetForegroundWindow(hwnd);
+            }
+
+            CubicEase easeOut = new CubicEase { EasingMode = EasingMode.EaseOut };
+            TimeSpan dur = TimeSpan.FromMilliseconds(200);
+
+            PanelCard.BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, dur) { EasingFunction = easeOut });
+            PanelScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.0, dur) { EasingFunction = easeOut });
+            PanelScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.0, dur) { EasingFunction = easeOut });
+            PanelTranslate.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(0.0, dur) { EasingFunction = easeOut });
+            PanelTranslate.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0.0, dur) { EasingFunction = easeOut });
+
+            InstallOutsideClickHook();
+            NotifyExpandedChanged(true);
+        }
+
+        private PanelPlacementResult ComputeAndApplyPlacement(PixelRect orbVisualRectPx)
+        {
+            UpdateLayout();
+            PanelCard.Measure(new Size(CardVisualWidthDip, 460.0));
+            double measuredHeight = Math.Max(140.0, Math.Min(452.0, PanelCard.DesiredSize.Height));
+
+            List<MonitorInfoModel> monitors = WindowPositioningService.GetAllMonitors();
+            return WindowPositioningService.ComputePanelPlacement(
+                orbVisualRectPx,
+                CardVisualWidthDip,
+                measuredHeight,
+                monitors);
+        }
+
+        private void ApplyWindowPhysicalPlacement(PanelPlacementResult placement)
+        {
+            double scale = placement.MonitorScaleFactor;
+            int marginPx = (int)Math.Round(CardShadowMarginDip * scale);
+            int winLeftPx = placement.VisualLeftPx - marginPx;
+            int winTopPx = placement.VisualTopPx - marginPx;
+
+            WindowPositioningService.PositionWindowPhysical(this, winLeftPx, winTopPx, true);
+
+            double postScale = WindowPositioningService.GetWindowScaleFactor(this);
+            if (Math.Abs(postScale - scale) > 0.01)
+            {
+                int postMarginPx = (int)Math.Round(CardShadowMarginDip * postScale);
+                WindowPositioningService.PositionWindowPhysical(
+                    this,
+                    placement.VisualLeftPx - postMarginPx,
+                    placement.VisualTopPx - postMarginPx,
+                    true);
+            }
+        }
+
+        private void RepositionNearLastOrbIfExpanded()
+        {
+            if (!_isExpanded || !IsVisible || _lastOrbVisualRectPx.Width <= 0) return;
+
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                if (!_isExpanded || !IsVisible) return;
+                PanelPlacementResult placement = ComputeAndApplyPlacement(_lastOrbVisualRectPx);
+                PanelCard.RenderTransformOrigin = new Point(placement.TransformOriginX, placement.TransformOriginY);
+                ApplyWindowPhysicalPlacement(placement);
+            }), System.Windows.Threading.DispatcherPriority.Loaded);
+        }
+
+        public void Collapse(bool immediate)
+        {
+            UninstallOutsideClickHook();
+
+            if (!_isExpanded && !IsVisible) return;
+
+            _isExpanded = false;
+            NotifyExpandedChanged(false);
+
+            if (immediate || !IsVisible)
+            {
+                _isAnimatingOut = false;
+                Hide();
+                return;
+            }
+
+            if (_isAnimatingOut) return;
+            _isAnimatingOut = true;
+
+            CubicEase easeIn = new CubicEase { EasingMode = EasingMode.EaseIn };
+            TimeSpan dur = TimeSpan.FromMilliseconds(145);
+
+            DoubleAnimation fadeOut = new DoubleAnimation(0.0, dur) { EasingFunction = easeIn };
+            fadeOut.Completed += delegate
+            {
+                if (!_isExpanded)
+                {
+                    _isAnimatingOut = false;
+                    Hide();
+                }
+            };
+
+            PanelCard.BeginAnimation(OpacityProperty, fadeOut);
+            PanelScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.90, dur) { EasingFunction = easeIn });
+            PanelScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.90, dur) { EasingFunction = easeIn });
+        }
+
+        public void OpenAddApplicationDialog(PixelRect orbVisualRectPx)
+        {
+            if (!_isExpanded)
+            {
+                ExpandNearOrb(orbVisualRectPx);
+            }
+
+            EnterAddMode();
+        }
+
+        private void EnterAddMode()
+        {
+            _isSettingsOpen = false;
+            _isAddModeOpen = true;
+            UpdateSettingsModeUi();
+            RepositionNearLastOrbIfExpanded();
+
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                AddSearchBox.Focus();
+            }), System.Windows.Threading.DispatcherPriority.Input);
+
+            EnsureInstalledAppsLoaded();
+        }
+
+        private void OpenFileBrowserPicker()
+        {
+            _isModalOrDragActive = true;
+            try
+            {
+                OpenFileDialog dlg = new OpenFileDialog
+                {
+                    Title = "Select Application, Shortcut, or Web Link",
+                    Filter = "Apps & Shortcuts (*.exe;*.lnk;*.url)|*.exe;*.lnk;*.url|Executables (*.exe)|*.exe|Shortcuts (*.lnk)|*.lnk|Web Shortcuts (*.url)|*.url|All files (*.*)|*.*",
+                    Multiselect = true,
+                    CheckFileExists = true,
+                    DereferenceLinks = false
+                };
+
+                bool? ok = dlg.ShowDialog(this);
+                if (ok == true && dlg.FileNames != null && dlg.FileNames.Length > 0)
+                {
+                    AddFiles(dlg.FileNames);
+                }
+            }
+            finally
+            {
+                _isModalOrDragActive = false;
+                if (_isExpanded && IsVisible)
+                {
+                    Activate();
+                }
+            }
+        }
+
+        private void EnsureInstalledAppsLoaded()
+        {
+            if (_allInstalledAppsCache != null)
+            {
+                SyncInstalledAddedFlags();
+                FilterInstalledAppsList();
+                return;
+            }
+
+            if (_isLoadingInstalledApps) return;
+            _isLoadingInstalledApps = true;
+            AddStatusText.Text = "Scanning installed Windows apps...";
+            AddStatusText.Visibility = Visibility.Visible;
+            InstalledAppsScroll.Visibility = Visibility.Collapsed;
+
+            Thread staThread = new Thread(delegate()
+            {
+                List<InstalledShellApp> raw = ShellLinkResolver.EnumerateInstalledApps();
+                List<InstalledAppPickItem> items = new List<InstalledAppPickItem>(raw.Count);
+                for (int i = 0; i < raw.Count; i++)
+                {
+                    items.Add(new InstalledAppPickItem
+                    {
+                        Name = raw[i].Name,
+                        AppId = raw[i].AppId,
+                        ShellPath = raw[i].ShellPath,
+                        Icon = IconAssetService.GetFallbackAppIcon()
+                    });
+                }
+
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    _allInstalledAppsCache = items;
+                    _isLoadingInstalledApps = false;
+                    AddStatusText.Visibility = Visibility.Collapsed;
+                    InstalledAppsScroll.Visibility = Visibility.Visible;
+                    SyncInstalledAddedFlags();
+                    FilterInstalledAppsList();
+                    RepositionNearLastOrbIfExpanded();
+                    LoadIconsForItemsAsync(items);
+                }));
+            });
+            staThread.IsBackground = true;
+            staThread.SetApartmentState(ApartmentState.STA);
+            staThread.Start();
+        }
+
+        private void LoadIconsForItemsAsync(List<InstalledAppPickItem> items)
+        {
+            if (items == null || items.Count == 0) return;
+
+            Thread iconThread = new Thread(delegate()
+            {
+                for (int i = 0; i < items.Count; i++)
+                {
+                    InstalledAppPickItem item = items[i];
+                    BitmapSource bmp = ShellLinkResolver.ExtractIcon(item.ShellPath, string.Empty, 48);
+                    if (bmp != null)
+                    {
+                        InstalledAppPickItem captured = item;
+                        BitmapSource capturedBmp = bmp;
+                        Dispatcher.BeginInvoke(new Action(delegate
+                        {
+                            captured.Icon = capturedBmp;
+                        }), System.Windows.Threading.DispatcherPriority.Background);
+                    }
+                }
+            });
+            iconThread.IsBackground = true;
+            iconThread.SetApartmentState(ApartmentState.STA);
+            iconThread.Start();
+        }
+
+        private void SyncInstalledAddedFlags()
+        {
+            if (_allInstalledAppsCache == null) return;
+
+            HashSet<string> existingPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < _config.Apps.Count; i++)
+            {
+                if (!string.IsNullOrWhiteSpace(_config.Apps[i].SourcePath))
+                {
+                    existingPaths.Add(_config.Apps[i].SourcePath);
+                }
+            }
+
+            for (int i = 0; i < _allInstalledAppsCache.Count; i++)
+            {
+                _allInstalledAppsCache[i].IsAdded = existingPaths.Contains(_allInstalledAppsCache[i].ShellPath);
+            }
+        }
+
+        private void FilterInstalledAppsList()
+        {
+            if (_allInstalledAppsCache == null) return;
+
+            string query = AddSearchBox.Text != null ? AddSearchBox.Text.Trim() : string.Empty;
+            SearchPlaceholder.Visibility = string.IsNullOrEmpty(query) ? Visibility.Visible : Visibility.Collapsed;
+
+            _filteredInstalledApps.Clear();
+            for (int i = 0; i < _allInstalledAppsCache.Count; i++)
+            {
+                InstalledAppPickItem item = _allInstalledAppsCache[i];
+                if (string.IsNullOrEmpty(query) ||
+                    item.Name.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    _filteredInstalledApps.Add(item);
+                }
+            }
+        }
+
+        private void AddShellOrUrlApp(string displayName, string sourcePath, BitmapSource customIcon)
+        {
+            string defaultCategory = string.Equals(_config.ActiveCategory, "All", StringComparison.OrdinalIgnoreCase)
+                ? string.Empty
+                : _config.ActiveCategory;
+
+            AppEntry existing = _config.Apps.FirstOrDefault(delegate(AppEntry a)
+            {
+                return string.Equals(a.SourcePath, sourcePath, StringComparison.OrdinalIgnoreCase);
+            });
+
+            if (existing != null)
+            {
+                return;
+            }
+
+            BitmapSource icon = customIcon;
+            if (icon == null)
+            {
+                if (ShellLinkResolver.IsWebUrl(sourcePath))
+                {
+                    icon = IconAssetService.GetWebLinkIcon();
+                }
+                else
+                {
+                    icon = ShellLinkResolver.ExtractIcon(sourcePath, string.Empty, 96);
+                }
+            }
+
+            AppEntry entry = new AppEntry
+            {
+                Name = displayName,
+                SourcePath = sourcePath,
+                TargetPath = sourcePath,
+                Arguments = string.Empty,
+                WorkingDirectory = string.Empty,
+                Category = defaultCategory,
+                Order = _config.Apps.Count
+            };
+
+            if (icon != null)
+            {
+                entry.IconFileName = _store.SaveIcon(entry.Id, icon);
+                entry.IconImage = icon;
+            }
+            else
+            {
+                entry.IconImage = IconAssetService.GetFallbackAppIcon();
+            }
+
+            AppLauncherService.ValidateAvailability(entry);
+            _config.Apps.Add(entry);
+            SaveConfigAndRefresh();
+            SyncInstalledAddedFlags();
+        }
+
+        private void AddFiles(IEnumerable<string> paths)
+        {
+            if (paths == null) return;
+
+            bool addedAny = false;
+            string defaultCategory = string.Equals(_config.ActiveCategory, "All", StringComparison.OrdinalIgnoreCase)
+                ? string.Empty
+                : _config.ActiveCategory;
+
+            foreach (string rawPath in paths)
+            {
+                if (string.IsNullOrWhiteSpace(rawPath) || !File.Exists(rawPath)) continue;
+                string ext = Path.GetExtension(rawPath);
+                if (!string.Equals(ext, ".exe", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(ext, ".lnk", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(ext, ".url", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    ResolvedShortcutInfo info = ShellLinkResolver.Resolve(rawPath);
+                    AppEntry entry = new AppEntry
+                    {
+                        Name = info.DisplayName,
+                        SourcePath = info.SourcePath,
+                        TargetPath = info.TargetPath,
+                        Arguments = info.Arguments,
+                        WorkingDirectory = info.WorkingDirectory,
+                        Category = defaultCategory,
+                        Order = _config.Apps.Count
+                    };
+
+                    if (info.Icon != null)
+                    {
+                        entry.IconFileName = _store.SaveIcon(entry.Id, info.Icon);
+                        entry.IconImage = info.Icon;
+                    }
+                    else if (ShellLinkResolver.IsWebUrl(entry.TargetPath))
+                    {
+                        entry.IconImage = IconAssetService.GetWebLinkIcon();
+                    }
+                    else
+                    {
+                        entry.IconImage = IconAssetService.GetFallbackAppIcon();
+                    }
+
+                    AppLauncherService.ValidateAvailability(entry);
+                    _config.Apps.Add(entry);
+                    addedAny = true;
+                }
+                catch
+                {
+                    // Skip unreadable file without disrupting batch add.
+                }
+            }
+
+            if (addedAny)
+            {
+                _isSettingsOpen = false;
+                _isAddModeOpen = false;
+                UpdateSettingsModeUi();
+                SaveConfigAndRefresh();
+                SyncInstalledAddedFlags();
+            }
+        }
+
+        private void RefreshAllEntriesState()
+        {
+            for (int i = 0; i < _config.Apps.Count; i++)
+            {
+                AppEntry entry = _config.Apps[i];
+                if (entry.IconImage == null)
+                {
+                    BitmapSource cached = _store.LoadIcon(entry.IconFileName);
+                    if (cached == null)
+                    {
+                        if (ShellLinkResolver.IsWebUrl(entry.TargetPath) || ShellLinkResolver.IsWebUrl(entry.SourcePath))
+                        {
+                            cached = IconAssetService.GetWebLinkIcon();
+                        }
+                        else
+                        {
+                            string lookupPath = ShellLinkResolver.IsShellAppPath(entry.SourcePath)
+                                ? entry.SourcePath
+                                : (!string.IsNullOrWhiteSpace(entry.SourcePath) && File.Exists(entry.SourcePath)
+                                    ? entry.SourcePath
+                                    : entry.TargetPath);
+                            cached = ShellLinkResolver.ExtractIcon(lookupPath, entry.TargetPath, 96);
+                            if (cached != null)
+                            {
+                                entry.IconFileName = _store.SaveIcon(entry.Id, cached);
+                            }
+                        }
+                    }
+                    entry.IconImage = cached ?? IconAssetService.GetFallbackAppIcon();
+                }
+
+                AppLauncherService.ValidateAvailability(entry);
+            }
+        }
+
+        private void ApplyCategoryFilter()
+        {
+            _visibleApps.Clear();
+
+            string active = _config.ActiveCategory ?? "All";
+            bool showAll = string.Equals(active, "All", StringComparison.OrdinalIgnoreCase);
+
+            List<AppEntry> ordered = _config.Apps.OrderBy(delegate(AppEntry a) { return a.Order; }).ToList();
+            for (int i = 0; i < ordered.Count; i++)
+            {
+                AppEntry item = ordered[i];
+                if (showAll || string.Equals(item.Category ?? string.Empty, active, StringComparison.OrdinalIgnoreCase))
+                {
+                    _visibleApps.Add(item);
+                }
+            }
+
+            UpdateEmptyStateUi();
+        }
+
+        private void RebuildCategoryBar()
+        {
+            CategoryBar.Children.Clear();
+
+            if (_isAddModeOpen || _isSettingsOpen || _config.Categories == null || _config.Categories.Count == 0)
+            {
+                CategoryBar.Visibility = Visibility.Collapsed;
+                if (_config.Categories == null || _config.Categories.Count == 0)
+                {
+                    _config.ActiveCategory = "All";
+                }
+                return;
+            }
+
+            CategoryBar.Visibility = Visibility.Visible;
+            Style pillStyle = (Style)FindResource("CategoryPillStyle");
+
+            ToggleButton allBtn = new ToggleButton
+            {
+                Content = "All",
+                Style = pillStyle,
+                IsChecked = string.Equals(_config.ActiveCategory, "All", StringComparison.OrdinalIgnoreCase)
+            };
+            allBtn.Click += delegate
+            {
+                _config.ActiveCategory = "All";
+                _store.Save(_config);
+                RebuildCategoryBar();
+                ApplyCategoryFilter();
+                RepositionNearLastOrbIfExpanded();
+            };
+            CategoryBar.Children.Add(allBtn);
+
+            for (int i = 0; i < _config.Categories.Count; i++)
+            {
+                string cat = _config.Categories[i];
+                ToggleButton catBtn = new ToggleButton
+                {
+                    Content = cat,
+                    Style = pillStyle,
+                    IsChecked = string.Equals(_config.ActiveCategory, cat, StringComparison.OrdinalIgnoreCase)
+                };
+
+                string capturedCat = cat;
+                catBtn.Click += delegate
+                {
+                    _config.ActiveCategory = capturedCat;
+                    _store.Save(_config);
+                    RebuildCategoryBar();
+                    ApplyCategoryFilter();
+                    RepositionNearLastOrbIfExpanded();
+                };
+
+                ContextMenu catMenu = new ContextMenu();
+                catMenu.Opened += delegate { _isTileContextMenuOpen = true; };
+                catMenu.Closed += delegate { _isTileContextMenuOpen = false; };
+                MenuItem renameItem = new MenuItem { Header = "Rename Category..." };
+                renameItem.Click += delegate { RenameCategory(capturedCat); };
+                MenuItem deleteItem = new MenuItem { Header = "Delete Category" };
+                deleteItem.Click += delegate { DeleteCategory(capturedCat); };
+                catMenu.Items.Add(renameItem);
+                catMenu.Items.Add(deleteItem);
+                catBtn.ContextMenu = catMenu;
+
+                CategoryBar.Children.Add(catBtn);
+            }
+
+            Button addCatBtn = new Button
+            {
+                Content = "+",
+                ToolTip = "New Category",
+                Foreground = (Brush)FindResource("TextSecondaryBrush"),
+                Background = new SolidColorBrush(Color.FromArgb(16, 255, 255, 255)),
+                BorderThickness = new Thickness(0),
+                Padding = new Thickness(8, 3, 8, 3),
+                Margin = new Thickness(0, 0, 0, 4),
+                Cursor = Cursors.Hand
+            };
+            ControlTemplate roundTmpl = new ControlTemplate(typeof(Button));
+            FrameworkElementFactory bd = new FrameworkElementFactory(typeof(Border));
+            bd.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Button.BackgroundProperty));
+            bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(11));
+            bd.SetValue(Border.PaddingProperty, new TemplateBindingExtension(Button.PaddingProperty));
+            FrameworkElementFactory cp = new FrameworkElementFactory(typeof(ContentPresenter));
+            cp.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Center);
+            cp.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
+            bd.AppendChild(cp);
+            roundTmpl.VisualTree = bd;
+            addCatBtn.Template = roundTmpl;
+            addCatBtn.Click += NewCategory_Click;
+            CategoryBar.Children.Add(addCatBtn);
+        }
+
+        private void SaveConfigAndRefresh()
+        {
+            for (int i = 0; i < _config.Apps.Count; i++)
+            {
+                _config.Apps[i].Order = i;
+            }
+            _store.Save(_config);
+            RebuildCategoryBar();
+            ApplyCategoryFilter();
+            RepositionNearLastOrbIfExpanded();
+        }
+
+        private void UpdateEmptyStateUi()
+        {
+            if (_isSettingsOpen || _isAddModeOpen)
+            {
+                AppsScrollViewer.Visibility = Visibility.Collapsed;
+                EmptyStateBox.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            bool hasItems = _visibleApps.Count > 0;
+            AppsScrollViewer.Visibility = hasItems ? Visibility.Visible : Visibility.Collapsed;
+            EmptyStateBox.Visibility = hasItems ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        private void UpdateSettingsModeUi()
+        {
+            if (_isAddModeOpen)
+            {
+                HeaderTitle.Text = "Add Applications";
+                AddAppPanel.Visibility = Visibility.Visible;
+                SettingsPanel.Visibility = Visibility.Collapsed;
+                AppsScrollViewer.Visibility = Visibility.Collapsed;
+                EmptyStateBox.Visibility = Visibility.Collapsed;
+                CategoryBar.Visibility = Visibility.Collapsed;
+                FooterHintText.Text = "Click + Add to pin apps, or browse files / URLs";
+            }
+            else if (_isSettingsOpen)
+            {
+                HeaderTitle.Text = "Settings";
+                AddAppPanel.Visibility = Visibility.Collapsed;
+                SettingsPanel.Visibility = Visibility.Visible;
+                AppsScrollViewer.Visibility = Visibility.Collapsed;
+                EmptyStateBox.Visibility = Visibility.Collapsed;
+                CategoryBar.Visibility = Visibility.Collapsed;
+
+                AutostartCheck.IsChecked = StartupService.IsEnabled();
+                ShowLabelsCheck.IsChecked = _config.ShowAppLabels;
+                CollapseLaunchCheck.IsChecked = _config.CollapseOnLaunch;
+                FooterHintText.Text = "OrbitLauncher • Background desktop launcher";
+            }
+            else
+            {
+                HeaderTitle.Text = "Applications";
+                AddAppPanel.Visibility = Visibility.Collapsed;
+                SettingsPanel.Visibility = Visibility.Collapsed;
+                RebuildCategoryBar();
+                UpdateEmptyStateUi();
+                FooterHintText.Text = "Click icon to launch • Drag to reorder";
+            }
+        }
+
+        private void ShowMissingAlert(AppEntry entry, string message)
+        {
+            _alertMissingEntry = entry;
+            AlertText.Text = message;
+            AlertActionsPanel.Visibility = entry != null ? Visibility.Visible : Visibility.Collapsed;
+            AlertBanner.Visibility = Visibility.Visible;
+            RepositionNearLastOrbIfExpanded();
+        }
+
+        private void HideAlert()
+        {
+            _alertMissingEntry = null;
+            AlertBanner.Visibility = Visibility.Collapsed;
+            RepositionNearLastOrbIfExpanded();
+        }
+
+        private string ShowPrompt(string title, string initialValue)
+        {
+            _isModalOrDragActive = true;
+            try
+            {
+                PromptDialog dlg = new PromptDialog(title, initialValue)
+                {
+                    Owner = this
+                };
+                if (dlg.ShowDialog() == true)
+                {
+                    return dlg.ResultText;
+                }
+                return null;
+            }
+            finally
+            {
+                _isModalOrDragActive = false;
+                if (_isExpanded && IsVisible)
+                {
+                    Activate();
+                }
+            }
+        }
+
+        private void CreateNewCategoryAndAssign(AppEntry optionalTargetApp)
+        {
+            string name = ShowPrompt("New Category", string.Empty);
+            if (string.IsNullOrWhiteSpace(name)) return;
+            if (string.Equals(name, "All", StringComparison.OrdinalIgnoreCase)) return;
+
+            bool exists = _config.Categories.Any(delegate(string c)
+            {
+                return string.Equals(c, name, StringComparison.OrdinalIgnoreCase);
+            });
+
+            if (!exists)
+            {
+                _config.Categories.Add(name);
+            }
+
+            if (optionalTargetApp != null)
+            {
+                optionalTargetApp.Category = name;
+            }
+            else
+            {
+                _config.ActiveCategory = name;
+            }
+
+            _isSettingsOpen = false;
+            UpdateSettingsModeUi();
+            SaveConfigAndRefresh();
+        }
+
+        private void RenameCategory(string oldName)
+        {
+            string newName = ShowPrompt("Rename Category", oldName);
+            if (string.IsNullOrWhiteSpace(newName) || string.Equals(newName, "All", StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            int idx = _config.Categories.IndexOf(oldName);
+            if (idx >= 0)
+            {
+                _config.Categories[idx] = newName;
+            }
+
+            for (int i = 0; i < _config.Apps.Count; i++)
+            {
+                if (string.Equals(_config.Apps[i].Category, oldName, StringComparison.OrdinalIgnoreCase))
+                {
+                    _config.Apps[i].Category = newName;
+                }
+            }
+
+            if (string.Equals(_config.ActiveCategory, oldName, StringComparison.OrdinalIgnoreCase))
+            {
+                _config.ActiveCategory = newName;
+            }
+
+            SaveConfigAndRefresh();
+        }
+
+        private void DeleteCategory(string categoryName)
+        {
+            _config.Categories.Remove(categoryName);
+            for (int i = 0; i < _config.Apps.Count; i++)
+            {
+                if (string.Equals(_config.Apps[i].Category, categoryName, StringComparison.OrdinalIgnoreCase))
+                {
+                    _config.Apps[i].Category = string.Empty;
+                }
+            }
+
+            if (string.Equals(_config.ActiveCategory, categoryName, StringComparison.OrdinalIgnoreCase))
+            {
+                _config.ActiveCategory = "All";
+            }
+
+            SaveConfigAndRefresh();
+        }
+
+        private void LocateEntryTarget(AppEntry entry)
+        {
+            if (entry == null) return;
+
+            _isModalOrDragActive = true;
+            try
+            {
+                OpenFileDialog dlg = new OpenFileDialog
+                {
+                    Title = string.Format("Locate Target for {0}", entry.Name),
+                    Filter = "Applications & Shortcuts (*.exe;*.lnk)|*.exe;*.lnk|All files (*.*)|*.*",
+                    Multiselect = false,
+                    CheckFileExists = true,
+                    DereferenceLinks = false
+                };
+
+                if (dlg.ShowDialog(this) == true && !string.IsNullOrWhiteSpace(dlg.FileName))
+                {
+                    ResolvedShortcutInfo info = ShellLinkResolver.Resolve(dlg.FileName);
+                    entry.SourcePath = info.SourcePath;
+                    entry.TargetPath = info.TargetPath;
+                    entry.Arguments = info.Arguments;
+                    entry.WorkingDirectory = info.WorkingDirectory;
+                    if (info.Icon != null)
+                    {
+                        entry.IconFileName = _store.SaveIcon(entry.Id, info.Icon);
+                        entry.IconImage = info.Icon;
+                    }
+                    AppLauncherService.ValidateAvailability(entry);
+                    HideAlert();
+                    SaveConfigAndRefresh();
+                }
+            }
+            finally
+            {
+                _isModalOrDragActive = false;
+                if (_isExpanded && IsVisible) Activate();
+            }
+        }
+
+        private void RemoveEntry(AppEntry entry)
+        {
+            if (entry == null) return;
+            _config.Apps.Remove(entry);
+            _store.DeleteIcon(entry.IconFileName);
+            if (_alertMissingEntry == entry)
+            {
+                HideAlert();
+            }
+            SaveConfigAndRefresh();
+        }
+
+        private void LaunchAppEntry(AppEntry entry, bool runAsAdmin)
+        {
+            if (entry == null) return;
+            LaunchOutcome outcome = AppLauncherService.Launch(entry, runAsAdmin);
+            if (outcome.Success)
+            {
+                HideAlert();
+                if (_config.CollapseOnLaunch)
+                {
+                    Collapse(false);
+                }
+            }
+            else if (!outcome.Cancelled)
+            {
+                ShowMissingAlert(outcome.IsMissingTarget ? entry : null, outcome.Message);
+            }
+        }
+
+        private void NotifyExpandedChanged(bool expanded)
+        {
+            Action<bool> handler = ExpandedChanged;
+            if (handler != null) handler(expanded);
+        }
+
+        private void InstallOutsideClickHook()
+        {
+            if (_mouseHookHandle != IntPtr.Zero) return;
+
+            _mouseHookDelegate = OutsideMouseHookCallback;
+            using (Process curProcess = Process.GetCurrentProcess())
+            using (ProcessModule curModule = curProcess.MainModule)
+            {
+                IntPtr hMod = curModule != null ? NativeMethods.GetModuleHandle(curModule.ModuleName) : IntPtr.Zero;
+                _mouseHookHandle = NativeMethods.SetWindowsHookEx(NativeMethods.WH_MOUSE_LL, _mouseHookDelegate, hMod, 0);
+            }
+        }
+
+        private void UninstallOutsideClickHook()
+        {
+            if (_mouseHookHandle != IntPtr.Zero)
+            {
+                NativeMethods.UnhookWindowsHookEx(_mouseHookHandle);
+                _mouseHookHandle = IntPtr.Zero;
+            }
+            _mouseHookDelegate = null;
+        }
+
+        private IntPtr OutsideMouseHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
+        {
+            if (nCode >= 0 && _isExpanded && !_isModalOrDragActive && !_isTileContextMenuOpen && !_isAnimatingOut)
+            {
+                int msg = wParam.ToInt32();
+                if (msg == NativeMethods.WM_LBUTTONDOWN || msg == NativeMethods.WM_RBUTTONDOWN || msg == NativeMethods.WM_MBUTTONDOWN)
+                {
+                    NativeMethods.MSLLHOOKSTRUCT hookStruct = (NativeMethods.MSLLHOOKSTRUCT)Marshal.PtrToStructure(
+                        lParam,
+                        typeof(NativeMethods.MSLLHOOKSTRUCT));
+
+                    int px = hookStruct.pt.X;
+                    int py = hookStruct.pt.Y;
+
+                    PixelRect panelRect = WindowPositioningService.GetWindowPhysicalRect(this);
+                    double scale = WindowPositioningService.GetWindowScaleFactor(this);
+                    int marginPx = (int)Math.Round(CardShadowMarginDip * scale);
+                    PixelRect cardVisualRect = new PixelRect(
+                        panelRect.Left + marginPx,
+                        panelRect.Top + marginPx,
+                        panelRect.Right - marginPx,
+                        panelRect.Bottom - marginPx);
+
+                    bool insideCard = cardVisualRect.Contains(px, py);
+                    bool insideOrb = _lastOrbVisualRectPx.Width > 0 && _lastOrbVisualRectPx.Contains(px, py);
+
+                    if (!insideCard && !insideOrb)
+                    {
+                        Dispatcher.BeginInvoke(new Action(delegate
+                        {
+                            if (_isExpanded && !_isModalOrDragActive && !_isTileContextMenuOpen)
+                            {
+                                Collapse(false);
+                            }
+                        }));
+                    }
+                }
+            }
+
+            return NativeMethods.CallNextHookEx(_mouseHookHandle, nCode, wParam, lParam);
+        }
+
+        #region Window & Header Event Handlers
+
+        private void Window_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Escape)
+            {
+                e.Handled = true;
+                if (_isAddModeOpen)
+                {
+                    _isAddModeOpen = false;
+                    UpdateSettingsModeUi();
+                    RepositionNearLastOrbIfExpanded();
+                }
+                else if (_isSettingsOpen)
+                {
+                    _isSettingsOpen = false;
+                    UpdateSettingsModeUi();
+                    RepositionNearLastOrbIfExpanded();
+                }
+                else
+                {
+                    Collapse(false);
+                }
+            }
+        }
+
+        private void Window_Deactivated(object sender, EventArgs e)
+        {
+            if (_isModalOrDragActive || _isTileContextMenuOpen || _isAnimatingOut)
+            {
+                return;
+            }
+            Collapse(false);
+        }
+
+        private void AddAppButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_isAddModeOpen)
+            {
+                _isAddModeOpen = false;
+                UpdateSettingsModeUi();
+                RepositionNearLastOrbIfExpanded();
+            }
+            else
+            {
+                EnterAddMode();
+            }
+        }
+
+        private void AddSearchBox_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            FilterInstalledAppsList();
+        }
+
+        private void QuickAddItem_Click(object sender, RoutedEventArgs e)
+        {
+            Button btn = sender as Button;
+            InstalledAppPickItem item = btn != null ? btn.DataContext as InstalledAppPickItem : null;
+            if (item == null) return;
+
+            if (item.IsAdded)
+            {
+                AppEntry existing = _config.Apps.FirstOrDefault(delegate(AppEntry a)
+                {
+                    return string.Equals(a.SourcePath, item.ShellPath, StringComparison.OrdinalIgnoreCase);
+                });
+                if (existing != null)
+                {
+                    RemoveEntry(existing);
+                    SyncInstalledAddedFlags();
+                }
+            }
+            else
+            {
+                AddShellOrUrlApp(item.Name, item.ShellPath, null);
+            }
+        }
+
+        private void BrowseFileButton_Click(object sender, RoutedEventArgs e)
+        {
+            OpenFileBrowserPicker();
+        }
+
+        private void AddUrlButton_Click(object sender, RoutedEventArgs e)
+        {
+            string url = ShowPrompt("Add Web URL", "https://");
+            if (string.IsNullOrWhiteSpace(url)) return;
+
+            if (!url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+                !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                url = "https://" + url.Trim();
+            }
+
+            if (!ShellLinkResolver.IsWebUrl(url))
+            {
+                ShowMissingAlert(null, "Please enter a valid http:// or https:// URL.");
+                return;
+            }
+
+            Uri uri = new Uri(url);
+            string suggestedName = uri.Host.StartsWith("www.", StringComparison.OrdinalIgnoreCase)
+                ? uri.Host.Substring(4)
+                : uri.Host;
+            string name = ShowPrompt("Display Name", suggestedName);
+            if (string.IsNullOrWhiteSpace(name)) name = suggestedName;
+
+            AddShellOrUrlApp(name, url, null);
+        }
+
+        private void CloseAddPanel_Click(object sender, RoutedEventArgs e)
+        {
+            _isAddModeOpen = false;
+            UpdateSettingsModeUi();
+            RepositionNearLastOrbIfExpanded();
+        }
+
+        private void SettingsButton_Click(object sender, RoutedEventArgs e)
+        {
+            _isAddModeOpen = false;
+            _isSettingsOpen = !_isSettingsOpen;
+            UpdateSettingsModeUi();
+            RepositionNearLastOrbIfExpanded();
+        }
+
+        private void AutostartCheck_Click(object sender, RoutedEventArgs e)
+        {
+            bool desired = AutostartCheck.IsChecked == true;
+            bool ok = StartupService.SetEnabled(desired);
+            if (ok)
+            {
+                _config.StartWithWindows = desired;
+                _store.Save(_config);
+            }
+            else
+            {
+                AutostartCheck.IsChecked = StartupService.IsEnabled();
+            }
+        }
+
+        private void ShowLabelsCheck_Click(object sender, RoutedEventArgs e)
+        {
+            _config.ShowAppLabels = ShowLabelsCheck.IsChecked == true;
+            _store.Save(_config);
+            PropertyChangedEventHandler handler = PropertyChanged;
+            if (handler != null) handler(this, new PropertyChangedEventArgs("ShowLabels"));
+            RepositionNearLastOrbIfExpanded();
+        }
+
+        private void CollapseLaunchCheck_Click(object sender, RoutedEventArgs e)
+        {
+            _config.CollapseOnLaunch = CollapseLaunchCheck.IsChecked == true;
+            _store.Save(_config);
+        }
+
+        private void NewCategory_Click(object sender, RoutedEventArgs e)
+        {
+            CreateNewCategoryAndAssign(null);
+        }
+
+        private void ResetPosition_Click(object sender, RoutedEventArgs e)
+        {
+            Collapse(true);
+            Action handler = ResetPositionRequested;
+            if (handler != null) handler();
+        }
+
+        private void ExitApp_Click(object sender, RoutedEventArgs e)
+        {
+            Action handler = ExitRequested;
+            if (handler != null) handler();
+        }
+
+        private void DismissAlert_Click(object sender, RoutedEventArgs e)
+        {
+            HideAlert();
+        }
+
+        private void AlertLocate_Click(object sender, RoutedEventArgs e)
+        {
+            if (_alertMissingEntry != null)
+            {
+                LocateEntryTarget(_alertMissingEntry);
+            }
+        }
+
+        private void AlertRemove_Click(object sender, RoutedEventArgs e)
+        {
+            if (_alertMissingEntry != null)
+            {
+                RemoveEntry(_alertMissingEntry);
+            }
+        }
+
+        #endregion
+
+        #region Tile Hover, Launch, Reorder & Explorer Drop
+
+        private void Tile_MouseEnter(object sender, MouseEventArgs e)
+        {
+            Border bd = sender as Border;
+            if (bd == null) return;
+            AppEntry entry = bd.DataContext as AppEntry;
+            if (entry != null)
+            {
+                if (entry.IsMissing)
+                {
+                    FooterHintText.Text = string.Format("{0} (Path missing)", entry.Name);
+                }
+                else if (!string.IsNullOrWhiteSpace(entry.Category))
+                {
+                    FooterHintText.Text = string.Format("{0} • {1}", entry.Name, entry.Category);
+                }
+                else
+                {
+                    FooterHintText.Text = entry.Name;
+                }
+            }
+
+            ScaleTransform scale = bd.RenderTransform as ScaleTransform;
+            if (scale != null)
+            {
+                CubicEase ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+                scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.05, TimeSpan.FromMilliseconds(110)) { EasingFunction = ease });
+                scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.05, TimeSpan.FromMilliseconds(110)) { EasingFunction = ease });
+            }
+        }
+
+        private void Tile_MouseLeave(object sender, MouseEventArgs e)
+        {
+            if (!_isSettingsOpen)
+            {
+                FooterHintText.Text = "Click icon to launch • Drag to reorder";
+            }
+
+            Border bd = sender as Border;
+            if (bd == null) return;
+            ScaleTransform scale = bd.RenderTransform as ScaleTransform;
+            if (scale != null)
+            {
+                CubicEase ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+                scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(130)) { EasingFunction = ease });
+                scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(130)) { EasingFunction = ease });
+            }
+        }
+
+        private void Tile_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            Border bd = sender as Border;
+            if (bd == null) return;
+
+            _tileMouseDownPoint = e.GetPosition(this);
+            _dragSourceEntry = bd.DataContext as AppEntry;
+            _dragSourceBorder = bd;
+            _suppressNextTileClick = false;
+        }
+
+        private void Tile_PreviewMouseMove(object sender, MouseEventArgs e)
+        {
+            if (e.LeftButton != MouseButtonState.Pressed || _dragSourceEntry == null || _dragSourceBorder == null)
+            {
+                return;
+            }
+
+            Point current = e.GetPosition(this);
+            Vector diff = current - _tileMouseDownPoint;
+            if (Math.Abs(diff.X) > SystemParameters.MinimumHorizontalDragDistance ||
+                Math.Abs(diff.Y) > SystemParameters.MinimumVerticalDragDistance)
+            {
+                _suppressNextTileClick = true;
+                _isModalOrDragActive = true;
+                Border sourceBorder = _dragSourceBorder;
+                AppEntry dragged = _dragSourceEntry;
+                sourceBorder.Opacity = 0.42;
+
+                try
+                {
+                    DataObject data = new DataObject(DragFormatApp, dragged);
+                    DragDrop.DoDragDrop(sourceBorder, data, DragDropEffects.Move);
+                }
+                finally
+                {
+                    sourceBorder.Opacity = 1.0;
+                    _dragSourceEntry = null;
+                    _dragSourceBorder = null;
+                    _isModalOrDragActive = false;
+                }
+            }
+        }
+
+        private void Tile_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+        {
+            _dragSourceEntry = null;
+            _dragSourceBorder = null;
+
+            if (_suppressNextTileClick)
+            {
+                _suppressNextTileClick = false;
+                return;
+            }
+
+            Border bd = sender as Border;
+            if (bd == null) return;
+            AppEntry entry = bd.DataContext as AppEntry;
+            if (entry != null)
+            {
+                LaunchAppEntry(entry, false);
+            }
+        }
+
+        private void Tile_MouseRightButtonUp(object sender, MouseButtonEventArgs e)
+        {
+            _dragSourceEntry = null;
+            _dragSourceBorder = null;
+        }
+
+        private void Tile_DragEnter(object sender, DragEventArgs e)
+        {
+            if (e.Data.GetDataPresent(DragFormatApp))
+            {
+                Border bd = sender as Border;
+                AppEntry target = bd != null ? bd.DataContext as AppEntry : null;
+                AppEntry source = e.Data.GetData(DragFormatApp) as AppEntry;
+                if (bd != null && target != null && source != null && target != source)
+                {
+                    bd.BorderBrush = (Brush)FindResource("AccentCyanBrush");
+                }
+                e.Effects = DragDropEffects.Move;
+                e.Handled = true;
+            }
+        }
+
+        private void Tile_DragLeave(object sender, DragEventArgs e)
+        {
+            Border bd = sender as Border;
+            if (bd != null)
+            {
+                bd.BorderBrush = Brushes.Transparent;
+            }
+        }
+
+        private void Tile_DragOver(object sender, DragEventArgs e)
+        {
+            if (e.Data.GetDataPresent(DragFormatApp))
+            {
+                e.Effects = DragDropEffects.Move;
+                e.Handled = true;
+            }
+        }
+
+        private void Tile_Drop(object sender, DragEventArgs e)
+        {
+            Border bd = sender as Border;
+            if (bd != null)
+            {
+                bd.BorderBrush = Brushes.Transparent;
+            }
+
+            if (!e.Data.GetDataPresent(DragFormatApp)) return;
+
+            AppEntry source = e.Data.GetData(DragFormatApp) as AppEntry;
+            AppEntry target = bd != null ? bd.DataContext as AppEntry : null;
+            if (source == null || target == null || source == target)
+            {
+                return;
+            }
+
+            int oldIndex = _config.Apps.IndexOf(source);
+            int newIndex = _config.Apps.IndexOf(target);
+            if (oldIndex >= 0 && newIndex >= 0)
+            {
+                _config.Apps.RemoveAt(oldIndex);
+                _config.Apps.Insert(newIndex, source);
+                SaveConfigAndRefresh();
+            }
+
+            e.Handled = true;
+        }
+
+        private void PanelCard_DragOver(object sender, DragEventArgs e)
+        {
+            if (e.Data.GetDataPresent(DataFormats.FileDrop))
+            {
+                e.Effects = DragDropEffects.Copy;
+                e.Handled = true;
+            }
+        }
+
+        private void PanelCard_Drop(object sender, DragEventArgs e)
+        {
+            if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+            string[] files = e.Data.GetData(DataFormats.FileDrop) as string[];
+            if (files != null && files.Length > 0)
+            {
+                AddFiles(files);
+                e.Handled = true;
+            }
+        }
+
+        #endregion
+
+        #region Tile Context Menu Handlers
+
+        private AppEntry GetEntryFromMenuItem(object sender)
+        {
+            MenuItem mi = sender as MenuItem;
+            if (mi == null) return null;
+            ContextMenu cm = FindParentContextMenu(mi);
+            Border bd = cm != null ? cm.PlacementTarget as Border : null;
+            return bd != null ? bd.DataContext as AppEntry : null;
+        }
+
+        private static ContextMenu FindParentContextMenu(DependencyObject obj)
+        {
+            DependencyObject current = obj;
+            while (current != null)
+            {
+                ContextMenu cm = current as ContextMenu;
+                if (cm != null) return cm;
+                if (current is MenuItem)
+                {
+                    current = LogicalTreeHelper.GetParent(current) ?? VisualTreeHelper.GetParent(current);
+                }
+                else
+                {
+                    break;
+                }
+            }
+            return null;
+        }
+
+        private void TileContextMenu_Opened(object sender, RoutedEventArgs e)
+        {
+            _isTileContextMenuOpen = true;
+            ContextMenu cm = sender as ContextMenu;
+            if (cm == null) return;
+            Border bd = cm.PlacementTarget as Border;
+            AppEntry entry = bd != null ? bd.DataContext as AppEntry : null;
+            if (entry == null) return;
+
+            for (int i = 0; i < cm.Items.Count; i++)
+            {
+                MenuItem item = cm.Items[i] as MenuItem;
+                if (item == null) continue;
+                string header = item.Header as string;
+                bool isSpecial = ShellLinkResolver.IsShellAppPath(entry.SourcePath) || ShellLinkResolver.IsWebUrl(entry.SourcePath);
+                if (string.Equals(header, "Run as Administrator", StringComparison.Ordinal) ||
+                    string.Equals(header, "Open File Location", StringComparison.Ordinal))
+                {
+                    item.IsEnabled = !isSpecial;
+                }
+                if (string.Equals(item.Name, "MoveCategoryMenu", StringComparison.Ordinal))
+                {
+                    PopulateCategorySubmenu(item, entry);
+                }
+            }
+        }
+
+        private void TileContextMenu_Closed(object sender, RoutedEventArgs e)
+        {
+            _isTileContextMenuOpen = false;
+        }
+
+        private void PopulateCategorySubmenu(MenuItem parentMenu, AppEntry entry)
+        {
+            parentMenu.Items.Clear();
+
+            MenuItem noneItem = new MenuItem
+            {
+                Header = "None (General)",
+                IsChecked = string.IsNullOrWhiteSpace(entry.Category)
+            };
+            noneItem.Click += delegate
+            {
+                entry.Category = string.Empty;
+                SaveConfigAndRefresh();
+            };
+            parentMenu.Items.Add(noneItem);
+
+            if (_config.Categories != null && _config.Categories.Count > 0)
+            {
+                parentMenu.Items.Add(new Separator());
+                for (int i = 0; i < _config.Categories.Count; i++)
+                {
+                    string cat = _config.Categories[i];
+                    MenuItem catItem = new MenuItem
+                    {
+                        Header = cat,
+                        IsChecked = string.Equals(entry.Category, cat, StringComparison.OrdinalIgnoreCase)
+                    };
+                    string captured = cat;
+                    catItem.Click += delegate
+                    {
+                        entry.Category = captured;
+                        SaveConfigAndRefresh();
+                    };
+                    parentMenu.Items.Add(catItem);
+                }
+            }
+
+            parentMenu.Items.Add(new Separator());
+            MenuItem newCatItem = new MenuItem { Header = "+ New Category..." };
+            newCatItem.Click += delegate { CreateNewCategoryAndAssign(entry); };
+            parentMenu.Items.Add(newCatItem);
+        }
+
+        private void TileLaunch_Click(object sender, RoutedEventArgs e)
+        {
+            LaunchAppEntry(GetEntryFromMenuItem(sender), false);
+        }
+
+        private void TileRunAdmin_Click(object sender, RoutedEventArgs e)
+        {
+            LaunchAppEntry(GetEntryFromMenuItem(sender), true);
+        }
+
+        private void TileRename_Click(object sender, RoutedEventArgs e)
+        {
+            AppEntry entry = GetEntryFromMenuItem(sender);
+            if (entry == null) return;
+            string renamed = ShowPrompt("Rename Application", entry.Name);
+            if (!string.IsNullOrWhiteSpace(renamed))
+            {
+                entry.Name = renamed;
+                SaveConfigAndRefresh();
+            }
+        }
+
+        private void TileOpenLocation_Click(object sender, RoutedEventArgs e)
+        {
+            AppLauncherService.OpenFileLocation(GetEntryFromMenuItem(sender));
+        }
+
+        private void TileLocate_Click(object sender, RoutedEventArgs e)
+        {
+            LocateEntryTarget(GetEntryFromMenuItem(sender));
+        }
+
+        private void TileRemove_Click(object sender, RoutedEventArgs e)
+        {
+            RemoveEntry(GetEntryFromMenuItem(sender));
+        }
+
+        #endregion
+    }
+
+    internal class InstalledAppPickItem : INotifyPropertyChanged
+    {
+        private BitmapSource _icon;
+        private bool _isAdded;
+
+        public string Name { get; set; }
+        public string AppId { get; set; }
+        public string ShellPath { get; set; }
+
+        public BitmapSource Icon
+        {
+            get { return _icon; }
+            set { _icon = value; OnPropertyChanged("Icon"); }
+        }
+
+        public bool IsAdded
+        {
+            get { return _isAdded; }
+            set { _isAdded = value; OnPropertyChanged("IsAdded"); }
+        }
+
+        public event PropertyChangedEventHandler PropertyChanged;
+
+        private void OnPropertyChanged(string name)
+        {
+            PropertyChangedEventHandler handler = PropertyChanged;
+            if (handler != null) handler(this, new PropertyChangedEventArgs(name));
+        }
+    }
+}

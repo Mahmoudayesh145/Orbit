@@ -1,0 +1,371 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+using System.Text;
+using System.Windows;
+using System.Windows.Media.Imaging;
+using OrbitLauncher.Interop;
+using OrbitLauncher.Models;
+using OrbitLauncher.Services;
+
+namespace OrbitLauncher.Tests
+{
+    internal static class TestRunner
+    {
+        private static int _passed;
+        private static int _failed;
+
+        [STAThread]
+        public static int Main(string[] args)
+        {
+            Console.WriteLine("=== OrbitLauncher Automated Verification Suite ===");
+
+            Run("MultiMonitor_ClampingAndDisconnectedRecovery", TestMultiMonitorClamping);
+            Run("MultiMonitor_PanelQuadrantPlacementAndNonOverlap", TestPanelPlacement);
+            Run("ShellLink_ResolveExeAndIcon", TestResolveExe);
+            Run("ShellLink_ResolveRealLnkShortcutAndIcon", TestResolveRealLnk);
+            Run("ShellLink_ResolveUrlAndWebShortcut", TestResolveUrlAndWeb);
+            Run("ShellAppsFolder_EnumerateAndValidateUserApps", TestShellAppsEnumerationAndValidation);
+            Run("Persistence_RoundTripJsonAndCachedIcons", TestPersistenceRoundTrip);
+            Run("AppLauncher_MissingAndBrokenShortcutHandling", TestMissingPathHandling);
+            Run("StartupService_ToggleSafety", TestStartupToggleReadOnly);
+
+            Console.WriteLine(string.Format("Results: {0} passed, {1} failed", _passed, _failed));
+            return _failed == 0 ? 0 : 1;
+        }
+
+        private static void Run(string name, Action test)
+        {
+            try
+            {
+                test();
+                _passed++;
+                Console.WriteLine("[PASS] " + name);
+            }
+            catch (Exception ex)
+            {
+                _failed++;
+                Console.WriteLine("[FAIL] " + name + " -> " + ex.Message);
+            }
+        }
+
+        private static void Assert(bool condition, string message)
+        {
+            if (!condition)
+            {
+                throw new InvalidOperationException(message);
+            }
+        }
+
+        private static List<MonitorInfoModel> CreateMixedDpiMonitors()
+        {
+            return new List<MonitorInfoModel>
+            {
+                // Left secondary monitor at 150% DPI with negative X coordinates
+                new MonitorInfoModel
+                {
+                    Bounds = new PixelRect(-1920, 0, 0, 1080),
+                    WorkArea = new PixelRect(-1920, 0, 0, 1032),
+                    Dpi = 144,
+                    IsPrimary = false,
+                    DeviceName = "DISPLAY_LEFT"
+                },
+                // Primary monitor at 100% DPI
+                new MonitorInfoModel
+                {
+                    Bounds = new PixelRect(0, 0, 1920, 1080),
+                    WorkArea = new PixelRect(0, 0, 1920, 1040),
+                    Dpi = 96,
+                    IsPrimary = true,
+                    DeviceName = "DISPLAY_PRIMARY"
+                },
+                // Narrow portrait monitor on the right at 125% DPI
+                new MonitorInfoModel
+                {
+                    Bounds = new PixelRect(1920, 0, 2688, 1366),
+                    WorkArea = new PixelRect(1920, 0, 2688, 1320),
+                    Dpi = 120,
+                    IsPrimary = false,
+                    DeviceName = "DISPLAY_PORTRAIT"
+                }
+            };
+        }
+
+        private static void TestMultiMonitorClamping()
+        {
+            List<MonitorInfoModel> monitors = CreateMixedDpiMonitors();
+
+            // 1. Default position lands inside primary monitor work area (bottom-right)
+            Point def = WindowPositioningService.GetDefaultOrbCenterPx(52.0, monitors);
+            Assert(monitors[1].WorkArea.Contains(def.X, def.Y), "Default orb should be inside primary work area.");
+
+            // 2. Left negative-coordinate 150% DPI monitor clamping keeps orb inside work area & off taskbar
+            Point leftClamped = WindowPositioningService.ClampOrbCenterPx(-1918, 1078, 52.0, monitors);
+            double leftRadius = (52.0 * 1.5) / 2.0;
+            Assert(leftClamped.X >= -1920 + leftRadius, "Orb clipped past left edge of secondary monitor.");
+            Assert(leftClamped.Y <= 1032 - leftRadius, "Orb overlapped secondary monitor taskbar.");
+
+            // 3. Disconnected monitor coordinate (e.g. old monitor at x=5000) recovers onto nearest live monitor
+            Point recovered = WindowPositioningService.ClampOrbCenterPx(5000, 500, 52.0, monitors);
+            Assert(monitors[2].WorkArea.Contains(recovered.X, recovered.Y), "Disconnected monitor point did not snap to nearest monitor.");
+        }
+
+        private static void TestPanelPlacement()
+        {
+            List<MonitorInfoModel> monitors = CreateMixedDpiMonitors();
+
+            // Case A: Orb in bottom-right of primary -> panel opens to LEFT and blooms upward, fully inside work area
+            PixelRect orbBottomRight = new PixelRect(1840, 960, 1892, 1012);
+            PanelPlacementResult resBR = WindowPositioningService.ComputePanelPlacement(orbBottomRight, 340, 260, monitors);
+            PixelRect panelBR = new PixelRect(resBR.VisualLeftPx, resBR.VisualTopPx, resBR.VisualLeftPx + 340, resBR.VisualTopPx + 260);
+            Assert(panelBR.Left >= 0 && panelBR.Right <= 1920 && panelBR.Top >= 0 && panelBR.Bottom <= 1040, "Bottom-right panel exceeded primary work area.");
+            Assert(!panelBR.Intersects(orbBottomRight), "Panel overlapped orb at bottom-right.");
+            Assert(resBR.TransformOriginX > 0.9, "Transform origin X should anchor toward orb on the right.");
+
+            // Case B: Orb in top-left of left 150% DPI monitor -> panel opens to RIGHT and blooms downward
+            PixelRect orbTopLeft = new PixelRect(-1900, 20, -1822, 98);
+            PanelPlacementResult resTL = WindowPositioningService.ComputePanelPlacement(orbTopLeft, 340, 240, monitors);
+            int scaledW = (int)Math.Round(340 * 1.5);
+            int scaledH = (int)Math.Round(240 * 1.5);
+            PixelRect panelTL = new PixelRect(resTL.VisualLeftPx, resTL.VisualTopPx, resTL.VisualLeftPx + scaledW, resTL.VisualTopPx + scaledH);
+            Assert(panelTL.Left >= -1920 && panelTL.Right <= 0 && panelTL.Top >= 0 && panelTL.Bottom <= 1032, "150% DPI panel exceeded secondary monitor work area.");
+            Assert(!panelTL.Intersects(orbTopLeft), "Panel overlapped orb on 150% DPI monitor.");
+
+            // Case C: Orb centered on narrow portrait monitor where neither left nor right fits -> stacks above/below cleanly
+            PixelRect orbCenterPortrait = new PixelRect(2270, 600, 2335, 665);
+            PanelPlacementResult resNarrow = WindowPositioningService.ComputePanelPlacement(orbCenterPortrait, 340, 220, monitors);
+            int narrowW = (int)Math.Round(340 * 1.25);
+            int narrowH = (int)Math.Round(220 * 1.25);
+            PixelRect panelNarrow = new PixelRect(resNarrow.VisualLeftPx, resNarrow.VisualTopPx, resNarrow.VisualLeftPx + narrowW, resNarrow.VisualTopPx + narrowH);
+            Assert(panelNarrow.Left >= 1920 && panelNarrow.Right <= 2688 && panelNarrow.Top >= 0 && panelNarrow.Bottom <= 1320, "Portrait fallback panel out of bounds.");
+            Assert(!panelNarrow.Intersects(orbCenterPortrait), "Portrait fallback panel overlapped orb.");
+        }
+
+        private static void TestResolveExe()
+        {
+            string notepad = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "notepad.exe");
+            Assert(File.Exists(notepad), "notepad.exe not found for test.");
+
+            ResolvedShortcutInfo info = ShellLinkResolver.Resolve(notepad);
+            Assert(!string.IsNullOrWhiteSpace(info.DisplayName), "Exe DisplayName was empty.");
+            Assert(string.Equals(info.TargetPath, notepad, StringComparison.OrdinalIgnoreCase), "TargetPath mismatch.");
+            Assert(info.Icon != null && info.Icon.PixelWidth > 0 && info.Icon.PixelHeight > 0, "Failed to extract icon from notepad.exe.");
+        }
+
+        private static void TestResolveRealLnk()
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "OrbitLauncherTest_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                string lnkPath = Path.Combine(tempDir, "My Custom Notepad.lnk");
+                string targetExe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "notepad.exe");
+                string workDir = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+
+                CreateTestLnk(lnkPath, targetExe, "--test-arg", workDir);
+                Assert(File.Exists(lnkPath), "Failed to create test .lnk file.");
+
+                ResolvedShortcutInfo info = ShellLinkResolver.Resolve(lnkPath);
+                Assert(info.DisplayName == "My Custom Notepad", "Expected shortcut display name 'My Custom Notepad', got '" + info.DisplayName + "'.");
+                Assert(string.Equals(info.TargetPath, targetExe, StringComparison.OrdinalIgnoreCase), "Lnk TargetPath mismatch: " + info.TargetPath);
+                Assert(info.Arguments == "--test-arg", "Lnk Arguments mismatch: " + info.Arguments);
+                Assert(string.Equals(info.WorkingDirectory, workDir, StringComparison.OrdinalIgnoreCase), "Lnk WorkingDir mismatch.");
+                Assert(info.Icon != null && info.Icon.PixelWidth > 0, "Failed to extract icon from .lnk shortcut.");
+            }
+            finally
+            {
+                try { Directory.Delete(tempDir, true); } catch { }
+            }
+        }
+
+        private static void TestResolveUrlAndWeb()
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "OrbitUrlTest_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                string urlFile = Path.Combine(tempDir, "WhatsApp Web.url");
+                File.WriteAllText(urlFile, "[InternetShortcut]\r\nURL=https://web.whatsapp.com/\r\n");
+
+                ResolvedShortcutInfo fileInfo = ShellLinkResolver.Resolve(urlFile);
+                Assert(fileInfo.DisplayName == "WhatsApp Web", "Expected .url display name 'WhatsApp Web'.");
+                Assert(fileInfo.TargetPath == "https://web.whatsapp.com/", "Expected resolved URL target.");
+
+                ResolvedShortcutInfo directUrl = ShellLinkResolver.Resolve("https://drive.google.com/");
+                Assert(ShellLinkResolver.IsWebUrl(directUrl.TargetPath), "Direct URL should validate as web URL.");
+
+                AppEntry webEntry = new AppEntry
+                {
+                    Name = "Drive",
+                    SourcePath = "https://drive.google.com/",
+                    TargetPath = "https://drive.google.com/"
+                };
+                Assert(AppLauncherService.ValidateAvailability(webEntry) && !webEntry.IsMissing, "Web URL should be available.");
+            }
+            finally
+            {
+                try { Directory.Delete(tempDir, true); } catch { }
+            }
+        }
+
+        private static void TestShellAppsEnumerationAndValidation()
+        {
+            List<InstalledShellApp> apps = ShellLinkResolver.EnumerateInstalledApps();
+            Assert(apps != null && apps.Count > 5, "Expected installed Windows apps from FOLDERID_AppsFolder.");
+
+            AppEntry firstShellEntry = new AppEntry
+            {
+                Name = apps[0].Name,
+                SourcePath = apps[0].ShellPath,
+                TargetPath = apps[0].ShellPath
+            };
+            Assert(AppLauncherService.ValidateAvailability(firstShellEntry) && !firstShellEntry.IsMissing,
+                "Enumerated shell app should validate as available: " + apps[0].ShellPath);
+
+            BitmapSource icon = ShellLinkResolver.ExtractIcon(apps[0].ShellPath, string.Empty, 64);
+            Assert(icon != null && icon.PixelWidth > 0, "Expected icon extraction from shell:AppsFolder item.");
+
+            AppEntry fakeShellEntry = new AppEntry
+            {
+                Name = "Fake Store App",
+                SourcePath = "shell:AppsFolder\\NonExistent.FakeApp_12345!App",
+                TargetPath = "shell:AppsFolder\\NonExistent.FakeApp_12345!App"
+            };
+            Assert(!AppLauncherService.ValidateAvailability(fakeShellEntry) && fakeShellEntry.IsMissing,
+                "Uninstalled shell app should be flagged as missing.");
+        }
+
+        private static void TestPersistenceRoundTrip()
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "OrbitStoreTest_" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                ConfigStore store = new ConfigStore(tempDir);
+                LauncherConfig cfg = new LauncherConfig
+                {
+                    HasSavedPosition = true,
+                    OrbCenterXPx = 1425.5,
+                    OrbCenterYPx = 812.0,
+                    ShowAppLabels = true,
+                    CollapseOnLaunch = false,
+                    ActiveCategory = "Dev"
+                };
+                cfg.Categories.Add("Dev");
+                cfg.Categories.Add("Tools");
+
+                string notepad = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "notepad.exe");
+                ResolvedShortcutInfo resolved = ShellLinkResolver.Resolve(notepad);
+
+                AppEntry e1 = new AppEntry
+                {
+                    Name = resolved.DisplayName,
+                    SourcePath = resolved.SourcePath,
+                    TargetPath = resolved.TargetPath,
+                    Category = "Dev",
+                    Order = 0
+                };
+                e1.IconFileName = store.SaveIcon(e1.Id, resolved.Icon);
+                cfg.Apps.Add(e1);
+                store.Save(cfg);
+
+                ConfigStore store2 = new ConfigStore(tempDir);
+                LauncherConfig loaded = store2.Load();
+                Assert(loaded.HasSavedPosition, "HasSavedPosition did not persist.");
+                Assert(Math.Abs(loaded.OrbCenterXPx - 1425.5) < 0.01 && Math.Abs(loaded.OrbCenterYPx - 812.0) < 0.01, "Orb coordinates did not persist.");
+                Assert(loaded.ShowAppLabels && !loaded.CollapseOnLaunch, "Settings flags did not persist.");
+                Assert(loaded.Categories.Count == 2 && loaded.ActiveCategory == "Dev", "Categories did not persist.");
+                Assert(loaded.Apps.Count == 1 && loaded.Apps[0].Name == e1.Name, "Apps did not persist.");
+
+                BitmapSource loadedIcon = store2.LoadIcon(loaded.Apps[0].IconFileName);
+                Assert(loadedIcon != null && loadedIcon.PixelWidth > 0, "Cached PNG icon did not reload cleanly.");
+
+                store2.DeleteIcon(loaded.Apps[0].IconFileName);
+                Assert(store2.LoadIcon(loaded.Apps[0].IconFileName) == null, "Icon deletion failed.");
+            }
+            finally
+            {
+                try { Directory.Delete(tempDir, true); } catch { }
+            }
+        }
+
+        private static void TestMissingPathHandling()
+        {
+            string missingExe = Path.Combine(Path.GetTempPath(), "NonExistentApp_" + Guid.NewGuid().ToString("N") + ".exe");
+            AppEntry missingEntry = new AppEntry
+            {
+                Name = "GhostApp",
+                SourcePath = missingExe,
+                TargetPath = missingExe
+            };
+
+            bool ok = AppLauncherService.ValidateAvailability(missingEntry);
+            Assert(!ok && missingEntry.IsMissing, "Deleted executable should be flagged as IsMissing.");
+
+            LaunchOutcome outcome = AppLauncherService.Launch(missingEntry, false);
+            Assert(!outcome.Success && outcome.IsMissingTarget, "Launching missing target must fail gracefully with IsMissingTarget.");
+
+            string notepad = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "notepad.exe");
+            AppEntry validEntry = new AppEntry
+            {
+                Name = "Notepad",
+                SourcePath = notepad,
+                TargetPath = notepad
+            };
+            Assert(AppLauncherService.ValidateAvailability(validEntry) && !validEntry.IsMissing, "Valid executable incorrectly marked missing.");
+        }
+
+        private static void TestStartupToggleReadOnly()
+        {
+            // Verify StartupService.IsEnabled() reads cleanly without throwing.
+            bool state = StartupService.IsEnabled();
+            Assert(state == true || state == false, "Startup check failed.");
+        }
+
+        #region Test Helper COM ShellLink Writer
+
+        private static void CreateTestLnk(string lnkPath, string targetPath, string args, string workDir)
+        {
+            IShellLinkWTest link = (IShellLinkWTest)new ShellLinkCoClassTest();
+            link.SetPath(targetPath);
+            link.SetArguments(args);
+            link.SetWorkingDirectory(workDir);
+            IPersistFile pf = (IPersistFile)link;
+            pf.Save(lnkPath, true);
+        }
+
+        [ComImport]
+        [Guid("00021401-0000-0000-C000-000000000046")]
+        private class ShellLinkCoClassTest
+        {
+        }
+
+        [ComImport]
+        [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        [Guid("000214F9-0000-0000-C000-000000000046")]
+        private interface IShellLinkWTest
+        {
+            int GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszFile, int cchMaxPath, IntPtr pfd, int fFlags);
+            int GetIDList(out IntPtr ppidl);
+            int SetIDList(IntPtr pidl);
+            int GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszName, int cchMaxName);
+            int SetDescription([MarshalAs(UnmanagedType.LPWStr)] string pszName);
+            int GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszDir, int cchMaxPath);
+            int SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string pszDir);
+            int GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszArgs, int cchMaxPath);
+            int SetArguments([MarshalAs(UnmanagedType.LPWStr)] string pszArgs);
+            int GetHotkey(out short pwHotkey);
+            int SetHotkey(short wHotkey);
+            int GetShowCmd(out int piShowCmd);
+            int SetShowCmd(int iShowCmd);
+            int GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszIconPath, int cchIconPath, out int piIcon);
+            int SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string pszIconPath, int iIcon);
+            int SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string pszPathRel, int dwReserved);
+            int Resolve(IntPtr hwnd, int fFlags);
+            int SetPath([MarshalAs(UnmanagedType.LPWStr)] string pszFile);
+        }
+
+        #endregion
+    }
+}

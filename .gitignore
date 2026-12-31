@@ -1,0 +1,19 @@
+# Build outputs
+bin/
+obj/
+*.exe
+*.dll
+*.pdb
+*.cache
+
+# IDE & user files
+.vs/
+*.user
+*.suo
+*.sln.docstates
+*.tmp
+*.log
+
+# Local test artifacts
+TestResults/
+*.trx

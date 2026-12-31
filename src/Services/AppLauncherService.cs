@@ -1,0 +1,215 @@
+using System;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using OrbitLauncher.Interop;
+using OrbitLauncher.Models;
+
+namespace OrbitLauncher.Services
+{
+    public class LaunchOutcome
+    {
+        public bool Success { get; set; }
+        public bool Cancelled { get; set; }
+        public bool IsMissingTarget { get; set; }
+        public string Message { get; set; }
+    }
+
+    /// <summary>
+    /// Validates shortcut targets and launches executables, Windows .lnk/.url shortcuts,
+    /// shell:AppsFolder UWP/PWA apps, and web URLs safely.
+    /// </summary>
+    public static class AppLauncherService
+    {
+        public static bool ValidateAvailability(AppEntry entry)
+        {
+            if (entry == null) return false;
+
+            if (ShellLinkResolver.IsWebUrl(entry.TargetPath) || ShellLinkResolver.IsWebUrl(entry.SourcePath))
+            {
+                string url = ShellLinkResolver.IsWebUrl(entry.TargetPath) ? entry.TargetPath : entry.SourcePath;
+                entry.IsMissing = false;
+                entry.StatusHint = url;
+                return true;
+            }
+
+            string shellPath = ShellLinkResolver.IsShellAppPath(entry.SourcePath)
+                ? entry.SourcePath
+                : (ShellLinkResolver.IsShellAppPath(entry.TargetPath) ? entry.TargetPath : string.Empty);
+
+            if (!string.IsNullOrWhiteSpace(shellPath))
+            {
+                bool shellExists = ShellLinkResolver.DoesShellAppExist(shellPath);
+                entry.IsMissing = !shellExists;
+                entry.StatusHint = shellExists ? "Windows App" : string.Format("App not installed: {0}", shellPath);
+                return shellExists;
+            }
+
+            bool exists = false;
+            string checkedPath = string.Empty;
+
+            if (!string.IsNullOrWhiteSpace(entry.TargetPath))
+            {
+                checkedPath = entry.TargetPath;
+                exists = File.Exists(entry.TargetPath) || Directory.Exists(entry.TargetPath);
+            }
+            else if (!string.IsNullOrWhiteSpace(entry.SourcePath))
+            {
+                checkedPath = entry.SourcePath;
+                exists = File.Exists(entry.SourcePath) || Directory.Exists(entry.SourcePath);
+            }
+
+            entry.IsMissing = !exists;
+            if (entry.IsMissing)
+            {
+                entry.StatusHint = string.IsNullOrWhiteSpace(checkedPath)
+                    ? "Application path is empty."
+                    : string.Format("Missing: {0}", checkedPath);
+            }
+            else
+            {
+                entry.StatusHint = !string.IsNullOrWhiteSpace(entry.TargetPath)
+                    ? entry.TargetPath
+                    : entry.SourcePath;
+            }
+
+            return exists;
+        }
+
+        public static LaunchOutcome Launch(AppEntry entry, bool runAsAdmin)
+        {
+            if (entry == null)
+            {
+                return new LaunchOutcome { Success = false, Message = "Invalid application entry." };
+            }
+
+            bool available = ValidateAvailability(entry);
+            if (!available)
+            {
+                return new LaunchOutcome
+                {
+                    Success = false,
+                    IsMissingTarget = true,
+                    Message = entry.StatusHint
+                };
+            }
+
+            try
+            {
+                string shellPath = ShellLinkResolver.IsShellAppPath(entry.SourcePath)
+                    ? entry.SourcePath
+                    : (ShellLinkResolver.IsShellAppPath(entry.TargetPath) ? entry.TargetPath : string.Empty);
+
+                if (!string.IsNullOrWhiteSpace(shellPath))
+                {
+                    ProcessStartInfo shellPsi = new ProcessStartInfo
+                    {
+                        FileName = "explorer.exe",
+                        Arguments = shellPath,
+                        UseShellExecute = true
+                    };
+                    Process.Start(shellPsi);
+                    return new LaunchOutcome { Success = true };
+                }
+
+                if (ShellLinkResolver.IsWebUrl(entry.TargetPath) || ShellLinkResolver.IsWebUrl(entry.SourcePath))
+                {
+                    string url = ShellLinkResolver.IsWebUrl(entry.TargetPath) ? entry.TargetPath : entry.SourcePath;
+                    Process.Start(new ProcessStartInfo
+                    {
+                        FileName = url,
+                        UseShellExecute = true
+                    });
+                    return new LaunchOutcome { Success = true };
+                }
+
+                string ext = !string.IsNullOrWhiteSpace(entry.SourcePath) ? Path.GetExtension(entry.SourcePath) : string.Empty;
+                bool useShortcutFile = !runAsAdmin
+                    && (string.Equals(ext, ".lnk", StringComparison.OrdinalIgnoreCase) || string.Equals(ext, ".url", StringComparison.OrdinalIgnoreCase))
+                    && File.Exists(entry.SourcePath);
+
+                ProcessStartInfo psi;
+                if (useShortcutFile)
+                {
+                    psi = new ProcessStartInfo
+                    {
+                        FileName = entry.SourcePath,
+                        UseShellExecute = true
+                    };
+                }
+                else
+                {
+                    string launchExe = !string.IsNullOrWhiteSpace(entry.TargetPath) && (File.Exists(entry.TargetPath) || Directory.Exists(entry.TargetPath))
+                        ? entry.TargetPath
+                        : entry.SourcePath;
+
+                    string workDir = entry.WorkingDirectory;
+                    if (string.IsNullOrWhiteSpace(workDir) || !Directory.Exists(workDir))
+                    {
+                        workDir = Path.GetDirectoryName(launchExe) ?? string.Empty;
+                    }
+
+                    psi = new ProcessStartInfo
+                    {
+                        FileName = launchExe,
+                        Arguments = entry.Arguments ?? string.Empty,
+                        WorkingDirectory = workDir,
+                        UseShellExecute = true
+                    };
+
+                    if (runAsAdmin)
+                    {
+                        psi.Verb = "runas";
+                    }
+                }
+
+                Process.Start(psi);
+                return new LaunchOutcome { Success = true };
+            }
+            catch (Win32Exception ex)
+            {
+                // ERROR_CANCELLED (1223) when user declines UAC elevation prompt.
+                if (ex.NativeErrorCode == 1223)
+                {
+                    return new LaunchOutcome { Success = false, Cancelled = true };
+                }
+                return new LaunchOutcome
+                {
+                    Success = false,
+                    Message = string.Format("Could not launch {0}: {1}", entry.Name, ex.Message)
+                };
+            }
+            catch (Exception ex)
+            {
+                return new LaunchOutcome
+                {
+                    Success = false,
+                    Message = string.Format("Could not launch {0}: {1}", entry.Name, ex.Message)
+                };
+            }
+        }
+
+        public static void OpenFileLocation(AppEntry entry)
+        {
+            if (entry == null) return;
+            if (ShellLinkResolver.IsShellAppPath(entry.SourcePath) || ShellLinkResolver.IsWebUrl(entry.SourcePath)) return;
+
+            string path = !string.IsNullOrWhiteSpace(entry.TargetPath) && (File.Exists(entry.TargetPath) || Directory.Exists(entry.TargetPath))
+                ? entry.TargetPath
+                : entry.SourcePath;
+
+            if (string.IsNullOrWhiteSpace(path)) return;
+
+            try
+            {
+                if (File.Exists(path) || Directory.Exists(path))
+                {
+                    Process.Start("explorer.exe", string.Format("/select,\"{0}\"", path));
+                }
+            }
+            catch
+            {
+            }
+        }
+    }
+}

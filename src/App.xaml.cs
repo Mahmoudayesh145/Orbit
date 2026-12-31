@@ -1,0 +1,310 @@
+using System;
+using System.Collections.Generic;
+using System.Windows;
+using Microsoft.Win32;
+using OrbitLauncher.Models;
+using OrbitLauncher.Services;
+using OrbitLauncher.Views;
+using Forms = System.Windows.Forms;
+
+namespace OrbitLauncher
+{
+    /// <summary>
+    /// Application entry point coordinating the independent floating orb window,
+    /// expandable launcher panel, system tray icon, single-instance guard, and persistence.
+    /// </summary>
+    public partial class App : Application
+    {
+        private SingleInstanceService _singleInstance;
+        private ConfigStore _store;
+        private LauncherConfig _config;
+        private FloatingOrbWindow _orbWindow;
+        private LauncherPanelWindow _panelWindow;
+        private Forms.NotifyIcon _trayIcon;
+        private Forms.ToolStripMenuItem _trayShowHideOrbItem;
+        private Forms.ToolStripMenuItem _trayAutostartItem;
+
+        protected override void OnStartup(StartupEventArgs e)
+        {
+            base.OnStartup(e);
+
+            DispatcherUnhandledException += delegate(object sender, System.Windows.Threading.DispatcherUnhandledExceptionEventArgs args)
+            {
+                args.Handled = true;
+            };
+
+            _singleInstance = new SingleInstanceService();
+            if (!_singleInstance.TryAcquireOrNotifyExisting())
+            {
+                Shutdown();
+                return;
+            }
+
+            _singleInstance.ActivationRequested += delegate
+            {
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    if (_orbWindow != null)
+                    {
+                        if (!_orbWindow.IsVisible) _orbWindow.Show();
+                        _orbWindow.EnsureVisibleOnValidMonitor();
+                        if (_panelWindow != null && !_panelWindow.IsExpanded)
+                        {
+                            _panelWindow.ExpandNearOrb(_orbWindow.GetOrbVisualRectPx());
+                        }
+                    }
+                }));
+            };
+
+            _store = new ConfigStore();
+            _config = _store.Load();
+
+            // Keep saved autostart setting synchronized with actual registry state.
+            bool actualAutostart = StartupService.IsEnabled();
+            if (_config.StartWithWindows != actualAutostart)
+            {
+                _config.StartWithWindows = actualAutostart;
+                _store.Save(_config);
+            }
+
+            InitializeWindows();
+            InitializeTrayIcon();
+
+            SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+        }
+
+        private void InitializeWindows()
+        {
+            _orbWindow = new FloatingOrbWindow();
+            _panelWindow = new LauncherPanelWindow(_store, _config);
+
+            List<MonitorInfoModel> monitors = WindowPositioningService.GetAllMonitors();
+            Point initialCenter;
+            if (_config.HasSavedPosition)
+            {
+                initialCenter = WindowPositioningService.ClampOrbCenterPx(
+                    _config.OrbCenterXPx,
+                    _config.OrbCenterYPx,
+                    FloatingOrbWindow.OrbVisualDipSize,
+                    monitors);
+            }
+            else
+            {
+                initialCenter = WindowPositioningService.GetDefaultOrbCenterPx(
+                    FloatingOrbWindow.OrbVisualDipSize,
+                    monitors);
+                _config.OrbCenterXPx = initialCenter.X;
+                _config.OrbCenterYPx = initialCenter.Y;
+                _config.HasSavedPosition = true;
+                _store.Save(_config);
+            }
+
+            _orbWindow.OrbClicked += ToggleLauncherPanel;
+            _orbWindow.DragStarted += delegate
+            {
+                if (_panelWindow.IsExpanded)
+                {
+                    _panelWindow.Collapse(true);
+                }
+            };
+            _orbWindow.PositionCommitted += delegate(double cx, double cy)
+            {
+                _config.OrbCenterXPx = cx;
+                _config.OrbCenterYPx = cy;
+                _config.HasSavedPosition = true;
+                _store.Save(_config);
+            };
+            _orbWindow.AddAppRequested += delegate
+            {
+                _panelWindow.OpenAddApplicationDialog(_orbWindow.GetOrbVisualRectPx());
+            };
+            _orbWindow.AutostartToggled += delegate(bool enabled)
+            {
+                if (StartupService.SetEnabled(enabled))
+                {
+                    _config.StartWithWindows = enabled;
+                    _store.Save(_config);
+                }
+            };
+            _orbWindow.ResetPositionRequested += ResetOrbPosition;
+            _orbWindow.ExitRequested += ExitApplication;
+            _orbWindow.QueryExpandedState = delegate { return _panelWindow != null && _panelWindow.IsExpanded; };
+            _orbWindow.QueryAutostartState = delegate { return StartupService.IsEnabled(); };
+
+            _panelWindow.ExpandedChanged += delegate(bool expanded)
+            {
+                _orbWindow.SetExpandedState(expanded);
+            };
+            _panelWindow.ResetPositionRequested += ResetOrbPosition;
+            _panelWindow.ExitRequested += ExitApplication;
+
+            _orbWindow.SetCenterPositionPx(initialCenter.X, initialCenter.Y);
+            _orbWindow.Show();
+            _orbWindow.SetCenterPositionPx(initialCenter.X, initialCenter.Y);
+        }
+
+        private void InitializeTrayIcon()
+        {
+            _trayIcon = new Forms.NotifyIcon();
+            _trayIcon.Icon = IconAssetService.CreateTrayIcon();
+            _trayIcon.Text = "OrbitLauncher";
+            _trayIcon.Visible = true;
+
+            Forms.ContextMenuStrip menu = new Forms.ContextMenuStrip();
+            menu.Opening += delegate
+            {
+                if (_trayShowHideOrbItem != null && _orbWindow != null)
+                {
+                    _trayShowHideOrbItem.Text = _orbWindow.IsVisible ? "Hide Floating Icon" : "Show Floating Icon";
+                }
+                if (_trayAutostartItem != null)
+                {
+                    _trayAutostartItem.Checked = StartupService.IsEnabled();
+                }
+            };
+
+            Forms.ToolStripMenuItem openItem = new Forms.ToolStripMenuItem("Open Launcher");
+            openItem.Click += delegate
+            {
+                if (_orbWindow != null)
+                {
+                    if (!_orbWindow.IsVisible) _orbWindow.Show();
+                    _orbWindow.EnsureVisibleOnValidMonitor();
+                    if (!_panelWindow.IsExpanded)
+                    {
+                        _panelWindow.ExpandNearOrb(_orbWindow.GetOrbVisualRectPx());
+                    }
+                }
+            };
+
+            _trayShowHideOrbItem = new Forms.ToolStripMenuItem("Hide Floating Icon");
+            _trayShowHideOrbItem.Click += delegate
+            {
+                if (_orbWindow == null) return;
+                if (_orbWindow.IsVisible)
+                {
+                    if (_panelWindow.IsExpanded) _panelWindow.Collapse(true);
+                    _orbWindow.Hide();
+                }
+                else
+                {
+                    _orbWindow.Show();
+                    _orbWindow.EnsureVisibleOnValidMonitor();
+                }
+            };
+
+            Forms.ToolStripMenuItem resetPosItem = new Forms.ToolStripMenuItem("Reset Position");
+            resetPosItem.Click += delegate { ResetOrbPosition(); };
+
+            _trayAutostartItem = new Forms.ToolStripMenuItem("Start with Windows");
+            _trayAutostartItem.CheckOnClick = true;
+            _trayAutostartItem.Click += delegate
+            {
+                bool desired = _trayAutostartItem.Checked;
+                if (StartupService.SetEnabled(desired))
+                {
+                    _config.StartWithWindows = desired;
+                    _store.Save(_config);
+                }
+                else
+                {
+                    _trayAutostartItem.Checked = StartupService.IsEnabled();
+                }
+            };
+
+            Forms.ToolStripMenuItem exitItem = new Forms.ToolStripMenuItem("Exit");
+            exitItem.Click += delegate { ExitApplication(); };
+
+            menu.Items.Add(openItem);
+            menu.Items.Add(_trayShowHideOrbItem);
+            menu.Items.Add(resetPosItem);
+            menu.Items.Add(new Forms.ToolStripSeparator());
+            menu.Items.Add(_trayAutostartItem);
+            menu.Items.Add(new Forms.ToolStripSeparator());
+            menu.Items.Add(exitItem);
+
+            _trayIcon.ContextMenuStrip = menu;
+            _trayIcon.MouseClick += delegate(object sender, Forms.MouseEventArgs e)
+            {
+                if (e.Button == Forms.MouseButtons.Left)
+                {
+                    if (_orbWindow != null)
+                    {
+                        if (!_orbWindow.IsVisible) _orbWindow.Show();
+                        _orbWindow.EnsureVisibleOnValidMonitor();
+                        ToggleLauncherPanel();
+                    }
+                }
+            };
+        }
+
+        private void ToggleLauncherPanel()
+        {
+            if (_panelWindow == null || _orbWindow == null) return;
+
+            if (_panelWindow.IsExpanded)
+            {
+                _panelWindow.Collapse(false);
+            }
+            else
+            {
+                _orbWindow.EnsureVisibleOnValidMonitor();
+                _panelWindow.ExpandNearOrb(_orbWindow.GetOrbVisualRectPx());
+            }
+        }
+
+        private void ResetOrbPosition()
+        {
+            if (_orbWindow == null) return;
+            List<MonitorInfoModel> monitors = WindowPositioningService.GetAllMonitors();
+            Point def = WindowPositioningService.GetDefaultOrbCenterPx(FloatingOrbWindow.OrbVisualDipSize, monitors);
+            _orbWindow.SetCenterPositionPx(def.X, def.Y);
+            if (!_orbWindow.IsVisible) _orbWindow.Show();
+
+            _config.OrbCenterXPx = def.X;
+            _config.OrbCenterYPx = def.Y;
+            _config.HasSavedPosition = true;
+            _store.Save(_config);
+        }
+
+        private void OnDisplaySettingsChanged(object sender, EventArgs e)
+        {
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                if (_orbWindow != null)
+                {
+                    _orbWindow.EnsureVisibleOnValidMonitor();
+                    if (_panelWindow != null && _panelWindow.IsExpanded)
+                    {
+                        _panelWindow.ExpandNearOrb(_orbWindow.GetOrbVisualRectPx());
+                    }
+                }
+            }));
+        }
+
+        private void ExitApplication()
+        {
+            Shutdown();
+        }
+
+        protected override void OnExit(ExitEventArgs e)
+        {
+            SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+
+            if (_trayIcon != null)
+            {
+                _trayIcon.Visible = false;
+                _trayIcon.Dispose();
+                _trayIcon = null;
+            }
+
+            if (_singleInstance != null)
+            {
+                _singleInstance.Dispose();
+                _singleInstance = null;
+            }
+
+            base.OnExit(e);
+        }
+    }
+}
