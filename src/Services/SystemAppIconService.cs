@@ -35,6 +35,7 @@ namespace OrbitLauncher.Services
             new KeyValuePair<string, string>("snip", "Snip & Sketch"),
             new KeyValuePair<string, string>("whatsapp", "WhatsApp"),
             new KeyValuePair<string, string>("drive", "Google Drive"),
+            new KeyValuePair<string, string>("classroom", "Google Classroom"),
             new KeyValuePair<string, string>("clipchamp", "Clipchamp"),
             new KeyValuePair<string, string>("elzah", "ELZAH")
         };
@@ -66,6 +67,7 @@ namespace OrbitLauncher.Services
             if (ContainsIgnoreCase(s, "ScreenSketch")) return "snip";
             if (ContainsIgnoreCase(s, "web.whatsapp.com")) return "whatsapp";
             if (ContainsIgnoreCase(s, "drive.google.com")) return "drive";
+            if (ContainsIgnoreCase(s, "classroom.google.com")) return "classroom";
             if (ContainsIgnoreCase(s, "Clipchamp.Clipchamp")) return "clipchamp";
             if (ContainsIgnoreCase(s, "hostel.cu.edu.eg")) return "elzah";
 
@@ -86,6 +88,7 @@ namespace OrbitLauncher.Services
                 if (string.Equals(n, "Snip & Sketch", StringComparison.OrdinalIgnoreCase)) return "snip";
                 if (ContainsIgnoreCase(n, "WhatsApp")) return "whatsapp";
                 if (ContainsIgnoreCase(n, "Google Drive") || string.Equals(n, "Drive", StringComparison.OrdinalIgnoreCase)) return "drive";
+                if (ContainsIgnoreCase(n, "Classroom")) return "classroom";
                 if (ContainsIgnoreCase(n, "Clipchamp")) return "clipchamp";
                 if (string.Equals(n, "ELZAH", StringComparison.OrdinalIgnoreCase)) return "elzah";
             }
@@ -193,6 +196,7 @@ namespace OrbitLauncher.Services
                 else if (key == "snip") DrawSnip(dc);
                 else if (key == "whatsapp") DrawWhatsApp(dc);
                 else if (key == "drive") DrawDrive(dc);
+                else if (key == "classroom") DrawClassroom(dc);
                 else if (key == "clipchamp") DrawClipchamp(dc);
                 else if (key == "elzah") DrawElzah(dc);
                 else return null;
@@ -731,6 +735,77 @@ namespace OrbitLauncher.Services
 
             // Crisp bold white "O" ring
             dc.DrawEllipse(null, new Pen(Brushes.White, 4.4), new Point(29, 54), 8.6, 10.2);
+        }
+
+        private static void DrawClassroom(DrawingContext dc)
+        {
+            // Pure transparent background: warm golden chalkboard bezel + emerald board + trio silhouettes & chalk (no blue square)
+            LinearGradientBrush frameGrad = new LinearGradientBrush(
+                Color.FromRgb(253, 214, 72),
+                Color.FromRgb(234, 154, 12),
+                125);
+            dc.DrawRoundedRectangle(
+                frameGrad,
+                new Pen(new SolidColorBrush(Color.FromArgb(145, 255, 240, 175)), 1.5),
+                new Rect(9, 14, 78, 68),
+                11,
+                11);
+
+            // Rich emerald chalkboard inner surface
+            Rect boardRect = new Rect(16.5, 21.5, 63, 53);
+            LinearGradientBrush boardGrad = new LinearGradientBrush(
+                Color.FromRgb(28, 172, 92),
+                Color.FromRgb(12, 118, 62),
+                135);
+            dc.DrawRoundedRectangle(
+                boardGrad,
+                new Pen(new SolidColorBrush(Color.FromArgb(90, 0, 0, 0)), 1.2),
+                boardRect,
+                5,
+                5);
+
+            // Subtle board specular top sheen
+            dc.DrawRoundedRectangle(
+                new LinearGradientBrush(Color.FromArgb(34, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), 90),
+                null,
+                new Rect(17.5, 22.5, 61, 20),
+                4,
+                4);
+
+            // Side student silhouettes (soft sage green-white)
+            Brush sideBrush = new SolidColorBrush(Color.FromArgb(170, 168, 240, 200));
+            dc.DrawEllipse(sideBrush, null, new Point(32, 41), 5.2, 5.2);
+            dc.DrawEllipse(sideBrush, null, new Point(64, 41), 5.2, 5.2);
+
+            StreamGeometry leftShoulder = new StreamGeometry();
+            using (StreamGeometryContext g = leftShoulder.Open())
+            {
+                g.BeginFigure(new Point(22, 58.5), true, true);
+                g.QuadraticBezierTo(new Point(32, 47), new Point(42, 58.5), true, false);
+            }
+            dc.DrawGeometry(sideBrush, null, leftShoulder);
+
+            StreamGeometry rightShoulder = new StreamGeometry();
+            using (StreamGeometryContext g = rightShoulder.Open())
+            {
+                g.BeginFigure(new Point(54, 58.5), true, true);
+                g.QuadraticBezierTo(new Point(64, 47), new Point(74, 58.5), true, false);
+            }
+            dc.DrawGeometry(sideBrush, null, rightShoulder);
+
+            // Front center silhouette in crisp white
+            dc.DrawEllipse(Brushes.White, null, new Point(48, 37), 6.8, 6.8);
+            StreamGeometry centerShoulder = new StreamGeometry();
+            using (StreamGeometryContext g = centerShoulder.Open())
+            {
+                g.BeginFigure(new Point(33.5, 60), true, true);
+                g.QuadraticBezierTo(new Point(48, 44), new Point(62.5, 60), true, false);
+            }
+            dc.DrawGeometry(Brushes.White, null, centerShoulder);
+
+            // Crisp white chalk piece resting at bottom-right of board
+            dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(55, 0, 0, 0)), null, new Rect(55, 69.5, 17, 5), 2, 2);
+            dc.DrawRoundedRectangle(Brushes.White, null, new Rect(55, 68, 17, 4.8), 1.8, 1.8);
         }
 
         private static void DrawArcCompat(DrawingContext dc, Pen pen, Point start, Point end, double radius, bool upwardArc)
