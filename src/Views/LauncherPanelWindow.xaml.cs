@@ -65,7 +65,14 @@ namespace OrbitLauncher.Views
         public event Action ExitRequested;
         public event PropertyChangedEventHandler PropertyChanged;
 
+        public Func<int, int, bool> IsPointInOrbInteractiveAreaPx;
+
         public bool IsExpanded { get { return _isExpanded; } }
+
+        public void SetExternalModalActive(bool active)
+        {
+            _isModalOrDragActive = active;
+        }
 
         public bool ShowLabels
         {
@@ -1059,7 +1066,8 @@ namespace OrbitLauncher.Views
                         panelRect.Bottom - marginPx);
 
                     bool insideCard = cardVisualRect.Contains(px, py);
-                    bool insideOrb = _lastOrbVisualRectPx.Width > 0 && _lastOrbVisualRectPx.Contains(px, py);
+                    bool insideOrb = (_lastOrbVisualRectPx.Width > 0 && _lastOrbVisualRectPx.Contains(px, py)) ||
+                                     (IsPointInOrbInteractiveAreaPx != null && IsPointInOrbInteractiveAreaPx(px, py));
 
                     if (!insideCard && !insideOrb)
                     {

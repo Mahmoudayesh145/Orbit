@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="OrbitLauncher"
         Width="88"
-        Height="88"
+        Height="280"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="{x:Null}"
@@ -72,6 +72,221 @@
                 </LinearGradientBrush>
             </Ellipse.Stroke>
         </Ellipse>
+
+        <!-- Upper Satellite Action: Restart Windows (emerges above orb when expanded) -->
+        <Button x:Name="RestartSatellite"
+                AutomationProperties.AutomationId="OrbRestartButton"
+                AutomationProperties.Name="Restart Windows"
+                Width="36"
+                Height="36"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Visibility="Collapsed"
+                Opacity="0"
+                IsHitTestVisible="False"
+                Focusable="False"
+                Cursor="Hand"
+                ToolTip="Restart Windows"
+                RenderTransformOrigin="0.5,0.5"
+                MouseEnter="RestartSatellite_MouseEnter"
+                MouseLeave="RestartSatellite_MouseLeave"
+                PreviewMouseLeftButtonDown="RestartSatellite_PreviewMouseLeftButtonDown"
+                PreviewMouseLeftButtonUp="RestartSatellite_PreviewMouseLeftButtonUp"
+                Click="RestartSatellite_Click">
+            <Button.RenderTransform>
+                <TransformGroup>
+                    <ScaleTransform x:Name="RestartScale" ScaleX="0.62" ScaleY="0.62" />
+                    <TranslateTransform x:Name="RestartTranslate" X="0" Y="0" />
+                </TransformGroup>
+            </Button.RenderTransform>
+            <Button.Template>
+                <ControlTemplate TargetType="Button">
+                    <Grid Width="36" Height="36" Background="{x:Null}">
+                        <Ellipse x:Name="RestartHoverGlow"
+                                 Width="48"
+                                 Height="48"
+                                 Margin="-6"
+                                 Opacity="0"
+                                 IsHitTestVisible="False">
+                            <Ellipse.Fill>
+                                <RadialGradientBrush>
+                                    <GradientStop Color="#7289CFF0" Offset="0.25" />
+                                    <GradientStop Color="#22B5E2FA" Offset="0.7" />
+                                    <GradientStop Color="#0089CFF0" Offset="1" />
+                                </RadialGradientBrush>
+                            </Ellipse.Fill>
+                        </Ellipse>
+
+                        <Ellipse Width="36"
+                                 Height="36"
+                                 Fill="#FF121418"
+                                 IsHitTestVisible="False">
+                            <Ellipse.CacheMode>
+                                <BitmapCache />
+                            </Ellipse.CacheMode>
+                            <Ellipse.Effect>
+                                <DropShadowEffect BlurRadius="14"
+                                                  ShadowDepth="2"
+                                                  Opacity="0.58"
+                                                  Color="#000000" />
+                            </Ellipse.Effect>
+                        </Ellipse>
+
+                        <Border x:Name="RestartShell"
+                                Width="36"
+                                Height="36"
+                                CornerRadius="18"
+                                BorderThickness="1.25">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                    <GradientStop Color="#F2242830" Offset="0" />
+                                    <GradientStop Color="#F5121418" Offset="1" />
+                                </LinearGradientBrush>
+                            </Border.Background>
+                            <Border.BorderBrush>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                    <GradientStop Color="#AADCEAF6" Offset="0" />
+                                    <GradientStop Color="#9989CFF0" Offset="1" />
+                                </LinearGradientBrush>
+                            </Border.BorderBrush>
+                            <Grid>
+                                <Border x:Name="RestartHoverRim"
+                                        CornerRadius="18"
+                                        Margin="-1.25"
+                                        BorderThickness="1.5"
+                                        Opacity="0"
+                                        IsHitTestVisible="False">
+                                    <Border.Background>
+                                        <SolidColorBrush Color="#2489CFF0" />
+                                    </Border.Background>
+                                    <Border.BorderBrush>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                            <GradientStop Color="#FFBDE6FC" Offset="0" />
+                                            <GradientStop Color="#FF89CFF0" Offset="1" />
+                                        </LinearGradientBrush>
+                                    </Border.BorderBrush>
+                                </Border>
+                                <Canvas Width="16" Height="16" IsHitTestVisible="False">
+                                    <Path Data="M 13.0,9.3 A 5.2,5.2 0 1 1 11.7,4.3 M 8.9,4.3 L 11.8,4.3 L 11.7,1.5"
+                                          Stroke="#EBF3F6FA"
+                                          StrokeThickness="1.75"
+                                          StrokeStartLineCap="Round"
+                                          StrokeEndLineCap="Round"
+                                          StrokeLineJoin="Round" />
+                                </Canvas>
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </ControlTemplate>
+            </Button.Template>
+        </Button>
+
+        <!-- Lower Satellite Action: Shut Down Windows (emerges below orb when expanded) -->
+        <Button x:Name="ShutdownSatellite"
+                AutomationProperties.AutomationId="OrbShutdownButton"
+                AutomationProperties.Name="Shut Down Windows"
+                Width="36"
+                Height="36"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Visibility="Collapsed"
+                Opacity="0"
+                IsHitTestVisible="False"
+                Focusable="False"
+                Cursor="Hand"
+                ToolTip="Shut Down Windows"
+                RenderTransformOrigin="0.5,0.5"
+                MouseEnter="ShutdownSatellite_MouseEnter"
+                MouseLeave="ShutdownSatellite_MouseLeave"
+                PreviewMouseLeftButtonDown="ShutdownSatellite_PreviewMouseLeftButtonDown"
+                PreviewMouseLeftButtonUp="ShutdownSatellite_PreviewMouseLeftButtonUp"
+                Click="ShutdownSatellite_Click">
+            <Button.RenderTransform>
+                <TransformGroup>
+                    <ScaleTransform x:Name="ShutdownScale" ScaleX="0.62" ScaleY="0.62" />
+                    <TranslateTransform x:Name="ShutdownTranslate" X="0" Y="0" />
+                </TransformGroup>
+            </Button.RenderTransform>
+            <Button.Template>
+                <ControlTemplate TargetType="Button">
+                    <Grid Width="36" Height="36" Background="{x:Null}">
+                        <Ellipse x:Name="ShutdownHoverGlow"
+                                 Width="48"
+                                 Height="48"
+                                 Margin="-6"
+                                 Opacity="0"
+                                 IsHitTestVisible="False">
+                            <Ellipse.Fill>
+                                <RadialGradientBrush>
+                                    <GradientStop Color="#72F27474" Offset="0.25" />
+                                    <GradientStop Color="#22FCA5A5" Offset="0.7" />
+                                    <GradientStop Color="#00F27474" Offset="1" />
+                                </RadialGradientBrush>
+                            </Ellipse.Fill>
+                        </Ellipse>
+
+                        <Ellipse Width="36"
+                                 Height="36"
+                                 Fill="#FF121418"
+                                 IsHitTestVisible="False">
+                            <Ellipse.CacheMode>
+                                <BitmapCache />
+                            </Ellipse.CacheMode>
+                            <Ellipse.Effect>
+                                <DropShadowEffect BlurRadius="14"
+                                                  ShadowDepth="2"
+                                                  Opacity="0.58"
+                                                  Color="#000000" />
+                            </Ellipse.Effect>
+                        </Ellipse>
+
+                        <Border x:Name="ShutdownShell"
+                                Width="36"
+                                Height="36"
+                                CornerRadius="18"
+                                BorderThickness="1.25">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                    <GradientStop Color="#F2242830" Offset="0" />
+                                    <GradientStop Color="#F5121418" Offset="1" />
+                                </LinearGradientBrush>
+                            </Border.Background>
+                            <Border.BorderBrush>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                    <GradientStop Color="#AADCEAF6" Offset="0" />
+                                    <GradientStop Color="#88E88484" Offset="1" />
+                                </LinearGradientBrush>
+                            </Border.BorderBrush>
+                            <Grid>
+                                <Border x:Name="ShutdownHoverRim"
+                                        CornerRadius="18"
+                                        Margin="-1.25"
+                                        BorderThickness="1.5"
+                                        Opacity="0"
+                                        IsHitTestVisible="False">
+                                    <Border.Background>
+                                        <SolidColorBrush Color="#24F27474" />
+                                    </Border.Background>
+                                    <Border.BorderBrush>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                            <GradientStop Color="#FFFAA5A5" Offset="0" />
+                                            <GradientStop Color="#FFEB6363" Offset="1" />
+                                        </LinearGradientBrush>
+                                    </Border.BorderBrush>
+                                </Border>
+                                <Canvas Width="16" Height="16" IsHitTestVisible="False">
+                                    <Path Data="M 8,2.0 L 8,7.4 M 4.3,4.9 A 5.2,5.2 0 1 0 11.7,4.9"
+                                          Stroke="#EBF6C8C8"
+                                          StrokeThickness="1.8"
+                                          StrokeStartLineCap="Round"
+                                          StrokeEndLineCap="Round" />
+                                </Canvas>
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </ControlTemplate>
+            </Button.Template>
+        </Button>
 
         <!-- Main circular floating orb wrapper (decoupled cached shadow for 120fps motion) -->
         <Grid Width="52"

@@ -111,6 +111,7 @@ namespace OrbitLauncher
             }
 
             _orbWindow.OrbClicked += ToggleLauncherPanel;
+            _orbWindow.PowerActionRequested += HandlePowerActionRequested;
             _orbWindow.DragStarted += delegate
             {
                 if (_panelWindow.IsExpanded)
@@ -142,6 +143,10 @@ namespace OrbitLauncher
             _orbWindow.QueryExpandedState = delegate { return _panelWindow != null && _panelWindow.IsExpanded; };
             _orbWindow.QueryAutostartState = delegate { return StartupService.IsEnabled(); };
 
+            _panelWindow.IsPointInOrbInteractiveAreaPx = delegate(int px, int py)
+            {
+                return _orbWindow != null && _orbWindow.ContainsInteractivePointPx(px, py);
+            };
             _panelWindow.ExpandedChanged += delegate(bool expanded)
             {
                 _orbWindow.SetExpandedState(expanded);
@@ -247,6 +252,66 @@ namespace OrbitLauncher
                     }
                 }
             };
+        }
+
+        private void HandlePowerActionRequested(PowerActionKind action)
+        {
+            if (_orbWindow == null) return;
+
+            bool isShutdown = action == PowerActionKind.Shutdown;
+            string title = isShutdown ? "Shut Down Windows?" : "Restart Windows?";
+            string message = isShutdown
+                ? "Your computer will close open apps and turn off immediately."
+                : "Your computer will close open apps and restart immediately.";
+            string confirmLabel = isShutdown ? "Shut Down" : "Restart";
+
+            if (_panelWindow != null)
+            {
+                _panelWindow.SetExternalModalActive(true);
+            }
+
+            try
+            {
+                Point orbCenter = _orbWindow.GetCenterPositionPx();
+                List<MonitorInfoModel> monitors = WindowPositioningService.GetAllMonitors();
+                MonitorInfoModel mon = WindowPositioningService.FindMonitorForPoint(orbCenter.X, orbCenter.Y, monitors);
+                double scale = mon.ScaleFactor > 0 ? mon.ScaleFactor : 1.0;
+
+                ConfirmActionDialog dlg = new ConfirmActionDialog(title, message, confirmLabel, isShutdown);
+                double approxWidthDip = 344.0;
+                double approxHeightDip = 186.0;
+                dlg.Left = ((mon.WorkArea.Left + mon.WorkArea.Right) / 2.0) / scale - approxWidthDip / 2.0;
+                dlg.Top = ((mon.WorkArea.Top + mon.WorkArea.Bottom) / 2.0) / scale - approxHeightDip / 2.0;
+
+                if (dlg.ShowDialog() == true)
+                {
+                    if (_panelWindow != null && _panelWindow.IsExpanded)
+                    {
+                        _panelWindow.Collapse(true);
+                    }
+
+                    string err;
+                    if (!SystemPowerService.ExecutePowerAction(action, out err))
+                    {
+                        MessageBox.Show(
+                            "Could not complete request: " + err,
+                            "OrbitLauncher",
+                            MessageBoxButton.OK,
+                            MessageBoxImage.Warning);
+                    }
+                }
+            }
+            finally
+            {
+                if (_panelWindow != null)
+                {
+                    _panelWindow.SetExternalModalActive(false);
+                    if (_panelWindow.IsExpanded && _panelWindow.IsVisible)
+                    {
+                        _panelWindow.Activate();
+                    }
+                }
+            }
         }
 
         private void ToggleLauncherPanel()

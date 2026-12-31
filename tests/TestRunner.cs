@@ -32,6 +32,7 @@ namespace OrbitLauncher.Tests
             Run("Persistence_RoundTripJsonAndCachedIcons", TestPersistenceRoundTrip);
             Run("AppLauncher_MissingAndBrokenShortcutHandling", TestMissingPathHandling);
             Run("StartupService_ToggleSafety", TestStartupToggleReadOnly);
+            Run("SystemPower_RestartAndShutdownCommandSpecs", TestSystemPowerCommandSpecs);
 
             Console.WriteLine(string.Format("Results: {0} passed, {1} failed", _passed, _failed));
             return _failed == 0 ? 0 : 1;
@@ -403,6 +404,21 @@ namespace OrbitLauncher.Tests
             // Verify StartupService.IsEnabled() reads cleanly without throwing.
             bool state = StartupService.IsEnabled();
             Assert(state == true || state == false, "Startup check failed.");
+        }
+
+        private static void TestSystemPowerCommandSpecs()
+        {
+            PowerActionSpec restart = SystemPowerService.BuildCommand(PowerActionKind.Restart);
+            Assert(restart != null &&
+                   string.Equals(restart.FileName, "shutdown.exe", StringComparison.OrdinalIgnoreCase) &&
+                   string.Equals(restart.Arguments, "/r /t 0", StringComparison.Ordinal),
+                "Restart command spec mismatch.");
+
+            PowerActionSpec shutdown = SystemPowerService.BuildCommand(PowerActionKind.Shutdown);
+            Assert(shutdown != null &&
+                   string.Equals(shutdown.FileName, "shutdown.exe", StringComparison.OrdinalIgnoreCase) &&
+                   string.Equals(shutdown.Arguments, "/s /t 0", StringComparison.Ordinal),
+                "Shutdown command spec mismatch.");
         }
 
         #region Test Helper COM ShellLink Writer
