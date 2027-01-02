@@ -910,24 +910,34 @@ namespace OrbitLauncher.Tests
                 Assert(ok && zoom.IsEnabled, "Expected ScreenZoomService.SetEnabled(true) to succeed: " + err);
                 Assert(Math.Abs(zoom.CurrentZoom - 1.0f) < 0.01f, "Expected initial screen zoom 1.0x.");
 
-                // Simulate two-finger touchpad spread (distance ratio > 1.0)
-                zoom.AdjustZoomByPinchRatio(1.45, 500, 350);
-                PumpDispatcher(220);
-                Assert(zoom.TargetZoom > 1.35f && zoom.CurrentZoom > 1.15f,
-                    string.Format("Expected screen zoom > 1.15x after spread, got target={0:0.00} current={1:0.00}", zoom.TargetZoom, zoom.CurrentZoom));
+                // 1. Verify two-finger scrolling and micro-tremors DO NOT falsely trigger zoom!
+                zoom.FeedTwoFingerSample(1, 300, 300, 2, 420, 300, 500, 350);
+                zoom.FeedTwoFingerSample(1, 304, 302, 2, 428, 304, 500, 350); // tiny < 36 unit noise
+                zoom.FeedTwoFingerSample(1, 305, 450, 2, 429, 452, 500, 350); // 150px two-finger vertical scroll
+                PumpDispatcher(100);
+                Assert(Math.Abs(zoom.TargetZoom - 1.0f) < 0.01f,
+                    "Expected two-finger scroll and tiny wobble to stay ignored (zoom=1.0x), got " + zoom.TargetZoom);
 
-                // Simulate two-finger touchpad pinch inward
-                zoom.AdjustZoomByPinchRatio(0.55, 500, 350);
+                // 2. Verify deliberate two-finger spread engages smoothly with Edge-like controlled gain
+                zoom.FeedTwoFingerSample(1, 240, 300, 2, 480, 300, 500, 350); // crosses deadzone cleanly
+                zoom.FeedTwoFingerSample(1, 200, 300, 2, 520, 300, 500, 350); // spread 240 -> 320
+                zoom.FeedTwoFingerSample(1, 175, 300, 2, 545, 300, 500, 350); // spread 320 -> 370
+                PumpDispatcher(260);
+                Assert(zoom.TargetZoom > 1.15f && zoom.TargetZoom < 2.2f && zoom.CurrentZoom > 1.10f,
+                    string.Format("Expected calm controlled Edge-like zoom after spread, got target={0:0.00} current={1:0.00}", zoom.TargetZoom, zoom.CurrentZoom));
+
+                // 3. Simulate pinch inward
+                zoom.AdjustZoomByPinchRatio(0.60, 500, 350);
                 PumpDispatcher(220);
                 Assert(zoom.TargetZoom < 1.25f, "Expected zoom to decrease when pinching in.");
 
-                // Simulate Ctrl+Wheel zoom in then turn OFF service -> must smoothly restore 1.0x normal screen
-                zoom.AdjustZoomByWheelDelta(240, 500, 350);
-                PumpDispatcher(180);
-                Assert(zoom.TargetZoom > 1.25f, "Expected Ctrl+Wheel zoom increase.");
+                // 4. Simulate gentle Ctrl+Wheel steps then turn OFF service -> must smoothly restore 1.0x
+                zoom.AdjustZoomByWheelDelta(360, 500, 350);
+                PumpDispatcher(200);
+                Assert(zoom.TargetZoom > 1.20f, "Expected gentle Ctrl+Wheel zoom increase.");
 
                 Assert(zoom.SetEnabled(false, out err) && !zoom.IsEnabled, "Expected SetEnabled(false) to turn off zoom service.");
-                PumpDispatcher(650);
+                PumpDispatcher(700);
                 Assert(Math.Abs(zoom.TargetZoom - 1.0f) < 0.01f && Math.Abs(zoom.CurrentZoom - 1.0f) < 0.01f,
                     string.Format("Expected zoom reset to 1.0x when service disabled, got target={0:0.00} current={1:0.00}", zoom.TargetZoom, zoom.CurrentZoom));
             }

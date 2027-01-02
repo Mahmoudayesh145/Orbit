@@ -5,16 +5,17 @@ using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Threading;
 using OrbitLauncher.Interop;
 
 namespace OrbitLauncher.Services
 {
     /// <summary>
-    /// Enables Windows 10/11 system-wide Touchpad Pinch-to-Zoom using both Precision Touchpad HID
-    /// multi-touch tracking (UsagePage 0x0D / Usage 0x05) and synthesized Ctrl+Wheel interception,
-    /// rendering smooth 60-120fps cursor-locked magnification via Windows Magnification API.
-    /// Automatically restores 1.0x normal screen size when turned off or when Orbit exits.
+    /// Enables smooth, Microsoft Edge-style system-wide Touchpad Pinch-to-Zoom using
+    /// Precision Touchpad HID multi-touch tracking (UsagePage 0x0D / Usage 0x05) with
+    /// initial pinch engagement deadzones, low-pass finger smoothing, VSync-locked DWM
+    /// Magnification interpolation, and automatic 1.0x restore when disabled or on exit.
     /// </summary>
     public sealed class ScreenZoomService
     {
@@ -26,7 +27,13 @@ namespace OrbitLauncher.Services
         public static ScreenZoomService Instance { get { return _instance; } }
 
         private readonly Dispatcher _dispatcher;
-        private DispatcherTimer _animTimer;
+        private DispatcherTimer _backupAnimTimer;
+        private EventHandler _vsyncRenderHandler;
+        private bool _isAnimActive;
+        private long _lastStepTicks;
+        private long _lastVsyncTicks;
+        private int _lastNotifyTick;
+
         private IntPtr _mouseHookHandle = IntPtr.Zero;
         private NativeMethods.LowLevelMouseProc _mouseHookDelegate;
 
@@ -43,16 +50,20 @@ namespace OrbitLauncher.Services
         private double _currentOffsetY = 0.0;
         private int _lastCursorX;
         private int _lastCursorY;
+        private int _filteredCursorX;
+        private int _filteredCursorY;
         private bool _hasAnchorCursor;
 
+        // Multi-touch pinch gesture filter state (in normalized 0..1000 touchpad space)
         private bool _hasPrevTwoFinger;
+        private bool _pinchEngaged;
         private uint _prevId1;
         private uint _prevId2;
-        private double _prevX1;
-        private double _prevY1;
-        private double _prevX2;
-        private double _prevY2;
-        private int _lastHidPinchTick;
+        private double _pinchAnchorDist;
+        private double _pinchAnchorCx;
+        private double _pinchAnchorCy;
+        private double _smoothedDist;
+        private int _lastTwoFingerTick;
         private int _hidIdleMissCount;
 
         public event Action StateChanged;
@@ -111,8 +122,8 @@ namespace OrbitLauncher.Services
                 ResetTouchpadTracking();
                 EnsureRawInputRegistered();
                 EnsureMouseHookInstalled();
-                EnsureAnimTimerStarted();
-                NotifyStateChanged();
+                StartAnimationLoop();
+                NotifyStateChangedImmediate();
                 return true;
             }
             else
@@ -134,7 +145,7 @@ namespace OrbitLauncher.Services
                 if (_magInitialized && _currentZoom > 1.015f)
                 {
                     _isResetAnimating = true;
-                    EnsureAnimTimerStarted();
+                    StartAnimationLoop();
                 }
                 else
                 {
@@ -142,7 +153,7 @@ namespace OrbitLauncher.Services
                     TeardownMagnifierImmediate();
                 }
 
-                NotifyStateChanged();
+                NotifyStateChangedImmediate();
                 return true;
             }
         }
@@ -159,21 +170,19 @@ namespace OrbitLauncher.Services
             NativeMethods.POINT pt;
             if (NativeMethods.GetCursorPos(out pt))
             {
-                _lastCursorX = pt.X;
-                _lastCursorY = pt.Y;
-                _hasAnchorCursor = true;
+                UpdateFilteredCursor(pt.X, pt.Y, true);
             }
 
             _targetZoom = clamped;
-            EnsureAnimTimerStarted();
-            NotifyStateChanged();
+            StartAnimationLoop();
+            NotifyStateChangedImmediate();
         }
 
         public void StepZoom(bool zoomIn)
         {
-            float step = zoomIn ? 1.25f : 0.8f;
-            float next = ClampZoom((_targetZoom <= 1.01f && zoomIn) ? 1.35f : (_targetZoom * step));
-            if (next < 1.05f && !zoomIn) next = 1.0f;
+            float step = zoomIn ? 1.18f : 0.85f;
+            float next = ClampZoom((_targetZoom <= 1.01f && zoomIn) ? 1.25f : (_targetZoom * step));
+            if (next < 1.04f && !zoomIn) next = 1.0f;
             SetZoomLevel(next);
         }
 
@@ -183,35 +192,34 @@ namespace OrbitLauncher.Services
             if (_magInitialized)
             {
                 _isResetAnimating = true;
-                EnsureAnimTimerStarted();
+                StartAnimationLoop();
             }
             else
             {
                 _currentZoom = 1.0f;
             }
-            NotifyStateChanged();
+            NotifyStateChangedImmediate();
         }
 
         public void AdjustZoomByPinchRatio(double distanceRatio, int cursorX, int cursorY)
         {
             if (!_isEnabled || double.IsNaN(distanceRatio) || distanceRatio <= 0.0) return;
 
-            _lastCursorX = cursorX;
-            _lastCursorY = cursorY;
-            _hasAnchorCursor = true;
-            _lastHidPinchTick = Environment.TickCount;
+            UpdateFilteredCursor(cursorX, cursorY, !_hasAnchorCursor);
+            _lastTwoFingerTick = Environment.TickCount;
 
-            float next = ClampZoom((float)(_targetZoom * Math.Pow(distanceRatio, 1.35)));
-            if (next < 1.04f && distanceRatio < 1.0)
+            double dampedRatio = Math.Pow(distanceRatio, 0.72);
+            float next = ClampZoom((float)(_targetZoom * dampedRatio));
+            if (next < 1.025f && distanceRatio < 1.0)
             {
                 next = 1.0f;
             }
-            if (Math.Abs(next - _targetZoom) > 0.002f)
+            if (Math.Abs(next - _targetZoom) > 0.001f)
             {
                 _targetZoom = next;
                 _isResetAnimating = false;
-                EnsureAnimTimerStarted();
-                NotifyStateChanged();
+                StartAnimationLoop();
+                NotifyStateChangedThrottled();
             }
         }
 
@@ -219,13 +227,12 @@ namespace OrbitLauncher.Services
         {
             if (!_isEnabled || wheelDelta == 0) return;
 
-            _lastCursorX = cursorX;
-            _lastCursorY = cursorY;
-            _hasAnchorCursor = true;
+            UpdateFilteredCursor(cursorX, cursorY, !_hasAnchorCursor);
 
-            double scaleFactor = Math.Pow(1.26, wheelDelta / 120.0);
+            // Edge-style gentle ~12% step per standard 120 wheel notch.
+            double scaleFactor = Math.Pow(1.13, wheelDelta / 120.0);
             float next = ClampZoom((float)(_targetZoom * scaleFactor));
-            if (next < 1.04f && wheelDelta < 0)
+            if (next < 1.03f && wheelDelta < 0)
             {
                 next = 1.0f;
             }
@@ -236,9 +243,79 @@ namespace OrbitLauncher.Services
             {
                 _dispatcher.BeginInvoke(new Action(delegate
                 {
-                    EnsureAnimTimerStarted();
-                    NotifyStateChanged();
+                    StartAnimationLoop();
+                    NotifyStateChangedThrottled();
                 }), DispatcherPriority.Send);
+            }
+        }
+
+        /// <summary>
+        /// Processes a normalized (0..1000) two-finger touchpad sample through initial spread
+        /// engagement deadzone, scroll-vs-pinch rejection, and low-pass smoothing.
+        /// </summary>
+        public void FeedTwoFingerSample(
+            uint id1, double x1, double y1,
+            uint id2, double x2, double y2,
+            int cursorX, int cursorY)
+        {
+            if (!_isEnabled) return;
+
+            _lastTwoFingerTick = Environment.TickCount;
+
+            if (id1 > id2)
+            {
+                uint tid = id1; id1 = id2; id2 = tid;
+                double tx = x1; x1 = x2; x2 = tx;
+                double ty = y1; y1 = y2; y2 = ty;
+            }
+
+            double currDist = Math.Sqrt(Math.Pow(x2 - x1, 2) + Math.Pow(y2 - y1, 2));
+            double currCx = (x1 + x2) * 0.5;
+            double currCy = (y1 + y2) * 0.5;
+
+            if (!_hasPrevTwoFinger || _prevId1 != id1 || _prevId2 != id2 || currDist < 42.0)
+            {
+                _prevId1 = id1;
+                _prevId2 = id2;
+                _pinchAnchorDist = currDist;
+                _pinchAnchorCx = currCx;
+                _pinchAnchorCy = currCy;
+                _smoothedDist = currDist;
+                _pinchEngaged = false;
+                _hasPrevTwoFinger = currDist >= 42.0;
+                return;
+            }
+
+            if (!_pinchEngaged)
+            {
+                double totalDistDelta = Math.Abs(currDist - _pinchAnchorDist);
+                double totalCentroidDelta = Math.Sqrt(Math.Pow(currCx - _pinchAnchorCx, 2) + Math.Pow(currCy - _pinchAnchorCy, 2));
+
+                // Ignore accidental finger wobble (< 36 units) and normal two-finger scrolling.
+                if (totalDistDelta < 36.0 || totalDistDelta <= totalCentroidDelta * 0.85)
+                {
+                    return;
+                }
+
+                // Engage cleanly without an abrupt initial jump.
+                _pinchEngaged = true;
+                _smoothedDist = currDist;
+                return;
+            }
+
+            double prevSmoothed = _smoothedDist;
+            _smoothedDist += (currDist - _smoothedDist) * 0.42;
+
+            if (prevSmoothed >= 42.0 && _smoothedDist >= 30.0)
+            {
+                double stepDelta = Math.Abs(_smoothedDist - prevSmoothed);
+                if (stepDelta >= 1.2)
+                {
+                    double ratio = _smoothedDist / prevSmoothed;
+                    if (ratio < 0.90) ratio = 0.90;
+                    if (ratio > 1.11) ratio = 1.11;
+                    AdjustZoomByPinchRatio(ratio, cursorX, cursorY);
+                }
             }
         }
 
@@ -249,17 +326,36 @@ namespace OrbitLauncher.Services
             ResetTouchpadTracking();
             UninstallMouseHook();
             UnregisterRawInput();
-            if (_animTimer != null)
-            {
-                _animTimer.Stop();
-            }
+            StopAnimationLoop();
             TeardownMagnifierImmediate();
         }
 
         private void ResetTouchpadTracking()
         {
             _hasPrevTwoFinger = false;
+            _pinchEngaged = false;
             _hidIdleMissCount = 0;
+        }
+
+        private void UpdateFilteredCursor(int cx, int cy, bool snapImmediate)
+        {
+            if (snapImmediate || !_hasAnchorCursor)
+            {
+                _lastCursorX = cx;
+                _lastCursorY = cy;
+                _filteredCursorX = cx;
+                _filteredCursorY = cy;
+                _hasAnchorCursor = true;
+                return;
+            }
+
+            _lastCursorX = cx;
+            _lastCursorY = cy;
+            if (Math.Abs(cx - _filteredCursorX) >= 2 || Math.Abs(cy - _filteredCursorY) >= 2)
+            {
+                _filteredCursorX = cx;
+                _filteredCursorY = cy;
+            }
         }
 
         private void EnsureRawInputRegistered()
@@ -485,7 +581,6 @@ namespace OrbitLauncher.Services
                 if (!_touchpads.TryGetValue(hDev, out desc)) return;
             }
 
-            // RAWHID starts immediately after RAWINPUTHEADER: [dwSizeHid (4)][dwCount (4)][bRawData...]
             int rawHidOffset = (int)hdrSz;
             if (rawHidOffset + 8 >= rawBuf.Length) return;
             int reportSize = BitConverter.ToInt32(rawBuf, rawHidOffset);
@@ -510,7 +605,7 @@ namespace OrbitLauncher.Services
             {
                 if (contactCount != 0 || ++_hidIdleMissCount > 2)
                 {
-                    _hasPrevTwoFinger = false;
+                    ResetTouchpadTracking();
                 }
                 return;
             }
@@ -548,7 +643,6 @@ namespace OrbitLauncher.Services
                 if (HidP_GetUsageValue(0, 0x01, cc.LinkCollection, 0x30, out vx, desc.PreparsedData, report, (uint)report.Length) < 0) continue;
                 if (HidP_GetUsageValue(0, 0x01, cc.LinkCollection, 0x31, out vy, desc.PreparsedData, report, (uint)report.Length) < 0) continue;
 
-                // Normalize physical contact coordinates to 0..1000 so X/Y aspect distortion won't bias pinch math.
                 double nx = ((double)(int)vx - cc.MinX) * 1000.0 / Math.Max(1, cc.MaxX - cc.MinX);
                 double ny = ((double)(int)vy - cc.MinY) * 1000.0 / Math.Max(1, cc.MaxY - cc.MinY);
 
@@ -560,89 +654,111 @@ namespace OrbitLauncher.Services
 
             if (found != 2)
             {
-                _hasPrevTwoFinger = false;
+                ResetTouchpadTracking();
                 return;
             }
 
-            // Keep order deterministic by Contact ID
-            if (activeIds[0] > activeIds[1])
-            {
-                uint tid = activeIds[0]; activeIds[0] = activeIds[1]; activeIds[1] = tid;
-                double tx = activeX[0]; activeX[0] = activeX[1]; activeX[1] = tx;
-                double ty = activeY[0]; activeY[0] = activeY[1]; activeY[1] = ty;
-            }
-
-            if (!_hasPrevTwoFinger || _prevId1 != activeIds[0] || _prevId2 != activeIds[1])
-            {
-                _prevId1 = activeIds[0];
-                _prevId2 = activeIds[1];
-                _prevX1 = activeX[0]; _prevY1 = activeY[0];
-                _prevX2 = activeX[1]; _prevY2 = activeY[1];
-                _hasPrevTwoFinger = true;
-                return;
-            }
-
-            double prevDist = Math.Sqrt(Math.Pow(_prevX2 - _prevX1, 2) + Math.Pow(_prevY2 - _prevY1, 2));
-            double currDist = Math.Sqrt(Math.Pow(activeX[1] - activeX[0], 2) + Math.Pow(activeY[1] - activeY[0], 2));
-
-            double dCx = ((activeX[0] + activeX[1]) * 0.5) - ((_prevX1 + _prevX2) * 0.5);
-            double dCy = ((activeY[0] + activeY[1]) * 0.5) - ((_prevY1 + _prevY2) * 0.5);
-            double centroidMove = Math.Sqrt(dCx * dCx + dCy * dCy);
-            double distDelta = Math.Abs(currDist - prevDist);
-
-            _prevX1 = activeX[0]; _prevY1 = activeY[0];
-            _prevX2 = activeX[1]; _prevY2 = activeY[1];
-
-            // Require clear distance change relative to scroll centroid motion to cleanly separate pinch vs 2-finger scroll.
-            if (prevDist >= 35.0 && currDist >= 25.0 && distDelta >= 2.2 && distDelta > centroidMove * 0.42)
-            {
-                NativeMethods.POINT cpt;
-                int cx = NativeMethods.GetCursorPos(out cpt) ? cpt.X : _lastCursorX;
-                int cy = NativeMethods.GetCursorPos(out cpt) ? cpt.Y : _lastCursorY;
-                AdjustZoomByPinchRatio(currDist / prevDist, cx, cy);
-            }
+            NativeMethods.POINT cpt;
+            int cx = NativeMethods.GetCursorPos(out cpt) ? cpt.X : _lastCursorX;
+            int cy = NativeMethods.GetCursorPos(out cpt) ? cpt.Y : _lastCursorY;
+            FeedTwoFingerSample(activeIds[0], activeX[0], activeY[0], activeIds[1], activeX[1], activeY[1], cx, cy);
         }
 
-        private void EnsureAnimTimerStarted()
+        private void StartAnimationLoop()
         {
-            if (_animTimer == null)
+            if (_isAnimActive) return;
+            _isAnimActive = true;
+            _lastStepTicks = Stopwatch.GetTimestamp();
+            _lastVsyncTicks = 0;
+
+            if (_vsyncRenderHandler == null)
             {
-                _animTimer = new DispatcherTimer(DispatcherPriority.Render);
-                _animTimer.Interval = TimeSpan.FromMilliseconds(14);
-                _animTimer.Tick += AnimTimer_Tick;
+                _vsyncRenderHandler = OnVsyncRendering;
             }
-            if (!_animTimer.IsEnabled)
+            CompositionTarget.Rendering += _vsyncRenderHandler;
+
+            if (_backupAnimTimer == null)
             {
-                _animTimer.Start();
+                _backupAnimTimer = new DispatcherTimer(DispatcherPriority.Render);
+                _backupAnimTimer.Interval = TimeSpan.FromMilliseconds(16);
+                _backupAnimTimer.Tick += BackupAnimTimer_Tick;
+            }
+            if (!_backupAnimTimer.IsEnabled)
+            {
+                _backupAnimTimer.Start();
             }
         }
 
-        private void AnimTimer_Tick(object sender, EventArgs e)
+        private void StopAnimationLoop()
+        {
+            if (!_isAnimActive) return;
+            _isAnimActive = false;
+
+            if (_vsyncRenderHandler != null)
+            {
+                CompositionTarget.Rendering -= _vsyncRenderHandler;
+            }
+            if (_backupAnimTimer != null)
+            {
+                _backupAnimTimer.Stop();
+            }
+        }
+
+        private void OnVsyncRendering(object sender, EventArgs e)
+        {
+            if (!_isAnimActive) return;
+            _lastVsyncTicks = Stopwatch.GetTimestamp();
+            StepAnimationFrame();
+        }
+
+        private void BackupAnimTimer_Tick(object sender, EventArgs e)
+        {
+            if (!_isAnimActive)
+            {
+                StopAnimationLoop();
+                return;
+            }
+            // Only step from timer if DWM VSync Rendering hasn't driven frames cleanly (e.g. headless test loop).
+            double msSinceVsync = _lastVsyncTicks == 0
+                ? 999.0
+                : (Stopwatch.GetTimestamp() - _lastVsyncTicks) * 1000.0 / Stopwatch.Frequency;
+            if (msSinceVsync >= 22.0)
+            {
+                StepAnimationFrame();
+            }
+        }
+
+        private void StepAnimationFrame()
         {
             if (!_magInitialized)
             {
-                if (_animTimer != null) _animTimer.Stop();
+                StopAnimationLoop();
                 return;
             }
+
+            long now = Stopwatch.GetTimestamp();
+            double dt = _lastStepTicks > 0 ? (now - _lastStepTicks) / (double)Stopwatch.Frequency : 0.016;
+            _lastStepTicks = now;
+            if (dt < 0.002) dt = 0.002;
+            if (dt > 0.05) dt = 0.05;
 
             NativeMethods.POINT pt;
             if (NativeMethods.GetCursorPos(out pt))
             {
-                _lastCursorX = pt.X;
-                _lastCursorY = pt.Y;
-                _hasAnchorCursor = true;
+                UpdateFilteredCursor(pt.X, pt.Y, !_hasAnchorCursor);
             }
 
             float prevZoom = _currentZoom;
-            float alpha = _isResetAnimating ? 0.42f : 0.30f;
-            _currentZoom += (_targetZoom - _currentZoom) * alpha;
+            double rate = _isResetAnimating ? 18.0 : 14.0;
+            float zoomAlpha = (float)(1.0 - Math.Exp(-rate * dt));
+            _currentZoom += (_targetZoom - _currentZoom) * zoomAlpha;
 
-            if (Math.Abs(_targetZoom - _currentZoom) < 0.012f)
+            if (Math.Abs(_targetZoom - _currentZoom) < 0.006f)
             {
                 _currentZoom = _targetZoom;
             }
 
-            if (_currentZoom <= 1.012f && _targetZoom <= 1.005f)
+            if (_currentZoom <= 1.008f && _targetZoom <= 1.005f)
             {
                 _currentZoom = 1.0f;
                 _currentOffsetX = 0.0;
@@ -653,28 +769,28 @@ namespace OrbitLauncher.Services
                 {
                     _isResetAnimating = false;
                     TeardownMagnifierImmediate();
-                    if (_animTimer != null) _animTimer.Stop();
-                    NotifyStateChanged();
+                    StopAnimationLoop();
+                    NotifyStateChangedImmediate();
                     return;
                 }
 
-                if (!_isEnabled || _targetZoom <= 1.005f)
+                if (!_isEnabled)
                 {
-                    if (_animTimer != null) _animTimer.Stop();
+                    StopAnimationLoop();
                 }
                 if (Math.Abs(prevZoom - _currentZoom) > 0.002f)
                 {
-                    NotifyStateChanged();
+                    NotifyStateChangedImmediate();
                 }
                 return;
             }
 
-            Rectangle bounds = GetTargetMonitorBounds(_lastCursorX, _lastCursorY);
+            Rectangle bounds = GetTargetMonitorBounds(_filteredCursorX, _filteredCursorY);
             double viewW = bounds.Width / (double)_currentZoom;
             double viewH = bounds.Height / (double)_currentZoom;
 
-            int cx = _hasAnchorCursor ? _lastCursorX : (bounds.Left + bounds.Width / 2);
-            int cy = _hasAnchorCursor ? _lastCursorY : (bounds.Top + bounds.Height / 2);
+            int cx = _hasAnchorCursor ? _filteredCursorX : (bounds.Left + bounds.Width / 2);
+            int cy = _hasAnchorCursor ? _filteredCursorY : (bounds.Top + bounds.Height / 2);
 
             double u = Math.Max(0.0, Math.Min(1.0, (cx - bounds.Left) / (double)Math.Max(1, bounds.Width)));
             double v = Math.Max(0.0, Math.Min(1.0, (cy - bounds.Top) / (double)Math.Max(1, bounds.Height)));
@@ -689,17 +805,18 @@ namespace OrbitLauncher.Services
             }
             else
             {
-                _currentOffsetX += (desiredOffX - _currentOffsetX) * 0.35;
-                _currentOffsetY += (desiredOffY - _currentOffsetY) * 0.35;
+                double panAlpha = 1.0 - Math.Exp(-12.5 * dt);
+                _currentOffsetX += (desiredOffX - _currentOffsetX) * panAlpha;
+                _currentOffsetY += (desiredOffY - _currentOffsetY) * panAlpha;
             }
 
             int ix = (int)Math.Round(_currentOffsetX);
             int iy = (int)Math.Round(_currentOffsetY);
             SafeMagSetFullscreenTransform(_currentZoom, ix, iy);
 
-            if (Math.Abs(prevZoom - _currentZoom) > 0.02f)
+            if (Math.Abs(prevZoom - _currentZoom) > 0.01f)
             {
-                NotifyStateChanged();
+                NotifyStateChangedThrottled();
             }
         }
 
@@ -715,7 +832,7 @@ namespace OrbitLauncher.Services
                 SafeMagUninitialize();
                 _magInitialized = false;
             }
-            NotifyStateChanged();
+            NotifyStateChangedImmediate();
         }
 
         private static Rectangle GetTargetMonitorBounds(int x, int y)
@@ -738,8 +855,19 @@ namespace OrbitLauncher.Services
             return z;
         }
 
-        private void NotifyStateChanged()
+        private void NotifyStateChangedImmediate()
         {
+            _lastNotifyTick = Environment.TickCount;
+            Action handler = StateChanged;
+            if (handler != null) handler();
+        }
+
+        private void NotifyStateChangedThrottled()
+        {
+            int now = Environment.TickCount;
+            int elapsed = unchecked(now - _lastNotifyTick);
+            if (elapsed >= 0 && elapsed < 80) return;
+            _lastNotifyTick = now;
             Action handler = StateChanged;
             if (handler != null) handler();
         }
@@ -779,8 +907,8 @@ namespace OrbitLauncher.Services
                     short delta = unchecked((short)(hs.mouseData >> 16));
                     if (delta != 0)
                     {
-                        int sinceHid = unchecked(Environment.TickCount - _lastHidPinchTick);
-                        if (sinceHid < 0 || sinceHid > 320)
+                        int sinceTouch = unchecked(Environment.TickCount - _lastTwoFingerTick);
+                        if (sinceTouch < 0 || sinceTouch > 380)
                         {
                             AdjustZoomByWheelDelta(delta, hs.pt.X, hs.pt.Y);
                         }
