@@ -1799,6 +1799,311 @@
                             </Button>
                         </Grid>
                     </StackPanel>
+
+                    <!-- Catchy Animated Additional Features / Services List Drawer -->
+                    <StackPanel x:Name="FeaturesPanel"
+                                AutomationProperties.AutomationId="FeaturesPanel"
+                                Visibility="Collapsed"
+                                Margin="2,0,2,2">
+                        <StackPanel.RenderTransform>
+                            <TranslateTransform x:Name="FeaturesPanelTranslate" Y="0" />
+                        </StackPanel.RenderTransform>
+
+                        <TextBlock Text="Quick desktop services:"
+                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                   FontFamily="Segoe UI"
+                                   FontSize="11"
+                                   Margin="2,0,2,8" />
+
+                        <!-- Service 1: Collapsible Image Reference Board -->
+                        <Border Background="#12FFFFFF"
+                                BorderBrush="#2689CFF0"
+                                BorderThickness="1"
+                                CornerRadius="12"
+                                Padding="11,9"
+                                Margin="0,0,0,8">
+                            <StackPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <Border Grid.Column="0"
+                                            Width="32"
+                                            Height="32"
+                                            CornerRadius="9"
+                                            Background="#2089CFF0"
+                                            BorderBrush="#5589CFF0"
+                                            BorderThickness="1"
+                                            Margin="0,0,9,0">
+                                        <TextBlock Text="🖼"
+                                                   FontSize="14"
+                                                   HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center" />
+                                    </Border>
+
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,6,0">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="Image Reference Board"
+                                                       Foreground="{StaticResource TextPrimaryBrush}"
+                                                       FontFamily="Segoe UI"
+                                                       FontSize="12"
+                                                       FontWeight="SemiBold"
+                                                       VerticalAlignment="Center" />
+                                            <Border Background="#1E89CFF0"
+                                                    BorderBrush="#5089CFF0"
+                                                    BorderThickness="1"
+                                                    CornerRadius="6"
+                                                    Padding="6,1"
+                                                    Margin="6,0,0,0"
+                                                    VerticalAlignment="Center">
+                                                <TextBlock x:Name="ImageBoardStatusText"
+                                                           AutomationProperties.AutomationId="ImageBoardStatusText"
+                                                           Text="Ready"
+                                                           Foreground="#BDE6FC"
+                                                           FontFamily="Segoe UI"
+                                                           FontSize="9.5"
+                                                           FontWeight="SemiBold" />
+                                            </Border>
+                                        </StackPanel>
+                                        <TextBlock Text="Paste images (Ctrl+V), collapse &amp; expand anytime"
+                                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                                   FontFamily="Segoe UI"
+                                                   FontSize="10.5"
+                                                   Margin="0,2,0,0" />
+                                    </StackPanel>
+
+                                    <Button Grid.Column="2"
+                                            x:Name="OpenImageBoardBtn"
+                                            AutomationProperties.AutomationId="OpenImageBoardBtn"
+                                            Click="OpenImageBoardBtn_Click"
+                                            Cursor="Hand"
+                                            VerticalAlignment="Center"
+                                            Foreground="#0F141A"
+                                            FontFamily="Segoe UI"
+                                            FontSize="11"
+                                            FontWeight="SemiBold">
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border x:Name="Bd" CornerRadius="8" Padding="10,5">
+                                                    <Border.Background>
+                                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                                            <GradientStop Color="#BCE5FB" Offset="0" />
+                                                            <GradientStop Color="#89CFF0" Offset="1" />
+                                                        </LinearGradientBrush>
+                                                    </Border.Background>
+                                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="Bd" Property="Opacity" Value="0.9" />
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                        <TextBlock x:Name="OpenImageBoardBtnText" Text="Open" />
+                                    </Button>
+                                </Grid>
+
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                    <Button x:Name="QuickPasteBoardBtn"
+                                            AutomationProperties.AutomationId="QuickPasteBoardBtn"
+                                            Content="Paste from Clipboard"
+                                            Click="QuickPasteBoardBtn_Click"
+                                            Cursor="Hand"
+                                            Margin="0,0,6,0"
+                                            Foreground="#D6F0FD"
+                                            FontFamily="Segoe UI"
+                                            FontSize="10.5"
+                                            FontWeight="SemiBold">
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border x:Name="Bd" Background="#1D89CFF0" BorderBrush="#5289CFF0" BorderThickness="1" CornerRadius="7" Padding="8,4">
+                                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="Bd" Property="Background" Value="#3089CFF0" />
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                    </Button>
+
+                                    <Button x:Name="ToggleBoardCollapseBtn"
+                                            AutomationProperties.AutomationId="ToggleBoardCollapseBtn"
+                                            Click="ToggleBoardCollapseBtn_Click"
+                                            Cursor="Hand"
+                                            Foreground="{StaticResource TextPrimaryBrush}"
+                                            FontFamily="Segoe UI"
+                                            FontSize="10.5">
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border x:Name="Bd" Background="#14FFFFFF" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="7" Padding="8,4">
+                                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="Bd" Property="Background" Value="#24FFFFFF" />
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                        <TextBlock x:Name="ToggleBoardCollapseText" Text="Collapse Bar" />
+                                    </Button>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Service 2: Windows Touchpad Pinch Screen Zoom -->
+                        <Border Background="#12FFFFFF"
+                                BorderBrush="#2689CFF0"
+                                BorderThickness="1"
+                                CornerRadius="12"
+                                Padding="11,9"
+                                Margin="0,0,0,8">
+                            <StackPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <Border Grid.Column="0"
+                                            Width="32"
+                                            Height="32"
+                                            CornerRadius="9"
+                                            Background="#2089CFF0"
+                                            BorderBrush="#5589CFF0"
+                                            BorderThickness="1"
+                                            Margin="0,0,9,0">
+                                        <TextBlock Text="🔍"
+                                                   FontSize="14"
+                                                   HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center" />
+                                    </Border>
+
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,8,0">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="Touchpad Screen Zoom"
+                                                       Foreground="{StaticResource TextPrimaryBrush}"
+                                                       FontFamily="Segoe UI"
+                                                       FontSize="12"
+                                                       FontWeight="SemiBold"
+                                                       VerticalAlignment="Center" />
+                                            <Border x:Name="TouchpadZoomBadge"
+                                                    Background="#18FFFFFF"
+                                                    BorderBrush="#36FFFFFF"
+                                                    BorderThickness="1"
+                                                    CornerRadius="6"
+                                                    Padding="6,1"
+                                                    Margin="6,0,0,0"
+                                                    VerticalAlignment="Center">
+                                                <TextBlock x:Name="TouchpadZoomBadgeText"
+                                                           AutomationProperties.AutomationId="TouchpadZoomBadgeText"
+                                                           Text="Off • 1.0x"
+                                                           Foreground="{StaticResource TextSecondaryBrush}"
+                                                           FontFamily="Segoe UI"
+                                                           FontSize="9.5"
+                                                           FontWeight="SemiBold" />
+                                            </Border>
+                                        </StackPanel>
+                                        <TextBlock Text="Expand/pinch 2 fingers on touchpad to zoom screen; off resets to 1.0x"
+                                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                                   FontFamily="Segoe UI"
+                                                   FontSize="10"
+                                                   TextWrapping="Wrap"
+                                                   Margin="0,2,0,0" />
+                                    </StackPanel>
+
+                                    <CheckBox x:Name="TouchpadZoomSwitch"
+                                              Grid.Column="2"
+                                              AutomationProperties.AutomationId="TouchpadZoomSwitch"
+                                              VerticalAlignment="Center"
+                                              Style="{StaticResource CompactSwitchStyle}"
+                                              Click="TouchpadZoomSwitch_Click" />
+                                </Grid>
+
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                    <Button x:Name="ScreenZoomOutBtn"
+                                            Content="− Zoom"
+                                            Click="ScreenZoomOutBtn_Click"
+                                            Cursor="Hand"
+                                            Margin="0,0,5,0"
+                                            Foreground="{StaticResource TextPrimaryBrush}"
+                                            FontFamily="Segoe UI"
+                                            FontSize="10.5">
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border x:Name="Bd" Background="#14FFFFFF" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="7" Padding="9,4">
+                                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="Bd" Property="Background" Value="#24FFFFFF" />
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                    </Button>
+                                    <Button x:Name="ResetScreenZoomBtn"
+                                            AutomationProperties.AutomationId="ResetScreenZoomBtn"
+                                            Content="Reset 1.0x"
+                                            Click="ResetScreenZoomBtn_Click"
+                                            Cursor="Hand"
+                                            Margin="0,0,5,0"
+                                            Foreground="#D6F0FD"
+                                            FontFamily="Segoe UI"
+                                            FontSize="10.5"
+                                            FontWeight="SemiBold">
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border x:Name="Bd" Background="#1D89CFF0" BorderBrush="#5289CFF0" BorderThickness="1" CornerRadius="7" Padding="9,4">
+                                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="Bd" Property="Background" Value="#3089CFF0" />
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                    </Button>
+                                    <Button x:Name="ScreenZoomInBtn"
+                                            Content="+ Zoom"
+                                            Click="ScreenZoomInBtn_Click"
+                                            Cursor="Hand"
+                                            Foreground="{StaticResource TextPrimaryBrush}"
+                                            FontFamily="Segoe UI"
+                                            FontSize="10.5">
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border x:Name="Bd" Background="#14FFFFFF" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="7" Padding="9,4">
+                                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="Bd" Property="Background" Value="#24FFFFFF" />
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                    </Button>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <Grid Margin="0,2,0,0">
+                            <Button Content="Back to Applications"
+                                    Click="CloseFeaturesPanel_Click"
+                                    HorizontalAlignment="Right"
+                                    Style="{StaticResource AccentPillButtonStyle}"
+                                    Padding="12,6" />
+                        </Grid>
+                    </StackPanel>
                 </Grid>
 
                 <!-- Subtle Single-Line Hover / Hint Footer -->

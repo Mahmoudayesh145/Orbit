@@ -19,7 +19,7 @@ namespace OrbitLauncher.Views
     public partial class FloatingOrbWindow : Window
     {
         public const double WindowWidthDip = 88.0;
-        public const double WindowHeightDip = 360.0;
+        public const double WindowHeightDip = 440.0;
         public const double OrbVisualDipSize = 52.0;
         public const double SatelliteVisualDipSize = 36.0;
         private const double DragThresholdPx = 5.0;
@@ -30,11 +30,13 @@ namespace OrbitLauncher.Views
         private double _runningAppsOffsetYDip = -98.0;
         private double _restartOffsetYDip = -54.0;
         private double _shutdownOffsetYDip = 54.0;
+        private double _featuresOffsetYDip = 98.0;
         private bool _isPressed;
         private bool _isDragging;
         private bool _isExpanded;
         private bool _isHovered;
         private bool _isRunningAppsActive;
+        private bool _isFeaturesActive;
         private Button _pressedSatelliteButton;
 
         private Point _mouseDownScreenPt;
@@ -43,6 +45,7 @@ namespace OrbitLauncher.Views
 
         public event Action OrbClicked;
         public event Action RunningAppsRequested;
+        public event Action FeaturesRequested;
         public event Action<PowerActionKind> PowerActionRequested;
         public event Action DragStarted;
         public event Action<double, double> PositionCommitted;
@@ -182,7 +185,7 @@ namespace OrbitLauncher.Views
             if (_isExpanded)
             {
                 double satHalf = ((SatelliteVisualDipSize + 4.0) * scale) / 2.0;
-                double[] ys = new double[] { _runningAppsOffsetYDip, _restartOffsetYDip, _shutdownOffsetYDip };
+                double[] ys = new double[] { _runningAppsOffsetYDip, _restartOffsetYDip, _shutdownOffsetYDip, _featuresOffsetYDip };
                 for (int i = 0; i < ys.Length; i++)
                 {
                     double cy = _centerYPx + ys[i] * scale;
@@ -200,7 +203,8 @@ namespace OrbitLauncher.Views
         private void ComputeSatelliteOffsetsDip(
             out double runningAppsOffsetDip,
             out double restartOffsetDip,
-            out double shutdownOffsetDip)
+            out double shutdownOffsetDip,
+            out double featuresOffsetDip)
         {
             List<MonitorInfoModel> monitors = WindowPositioningService.GetAllMonitors();
             MonitorInfoModel mon = WindowPositioningService.FindMonitorForPoint(_centerXPx, _centerYPx, monitors);
@@ -211,36 +215,49 @@ namespace OrbitLauncher.Views
             const double singleNeededDip = 54.0 + 18.0 + 4.0;
             const double doubleNeededDip = 98.0 + 18.0 + 4.0;
             const double tripleNeededDip = 142.0 + 18.0 + 4.0;
+            const double quadNeededDip = 186.0 + 18.0 + 4.0;
 
-            if (availAboveDip >= doubleNeededDip && availBelowDip >= singleNeededDip)
+            if (availAboveDip >= doubleNeededDip && availBelowDip >= doubleNeededDip)
             {
                 runningAppsOffsetDip = -98.0;
                 restartOffsetDip = -54.0;
                 shutdownOffsetDip = 54.0;
+                featuresOffsetDip = 98.0;
             }
-            else if (availBelowDip < singleNeededDip && availAboveDip >= tripleNeededDip)
+            else if (availBelowDip < singleNeededDip && availAboveDip >= quadNeededDip)
             {
-                runningAppsOffsetDip = -142.0;
-                restartOffsetDip = -98.0;
-                shutdownOffsetDip = -54.0;
+                runningAppsOffsetDip = -186.0;
+                restartOffsetDip = -142.0;
+                shutdownOffsetDip = -98.0;
+                featuresOffsetDip = -54.0;
             }
-            else if (availAboveDip >= singleNeededDip && availBelowDip >= doubleNeededDip)
-            {
-                restartOffsetDip = -54.0;
-                shutdownOffsetDip = 54.0;
-                runningAppsOffsetDip = 98.0;
-            }
-            else if (availAboveDip < singleNeededDip && availBelowDip >= tripleNeededDip)
+            else if (availAboveDip < singleNeededDip && availBelowDip >= quadNeededDip)
             {
                 runningAppsOffsetDip = 54.0;
                 restartOffsetDip = 98.0;
                 shutdownOffsetDip = 142.0;
+                featuresOffsetDip = 186.0;
+            }
+            else if (availBelowDip < doubleNeededDip && availAboveDip >= tripleNeededDip)
+            {
+                runningAppsOffsetDip = -142.0;
+                restartOffsetDip = -98.0;
+                shutdownOffsetDip = -54.0;
+                featuresOffsetDip = 54.0;
+            }
+            else if (availAboveDip < doubleNeededDip && availBelowDip >= tripleNeededDip)
+            {
+                runningAppsOffsetDip = -54.0;
+                restartOffsetDip = 54.0;
+                shutdownOffsetDip = 98.0;
+                featuresOffsetDip = 142.0;
             }
             else
             {
                 runningAppsOffsetDip = -98.0;
                 restartOffsetDip = -54.0;
                 shutdownOffsetDip = 54.0;
+                featuresOffsetDip = 98.0;
             }
         }
 
@@ -319,27 +336,47 @@ namespace OrbitLauncher.Views
             }
         }
 
+        public void SetFeaturesActive(bool active)
+        {
+            _isFeaturesActive = active;
+            if (_isExpanded)
+            {
+                AnimateSatelliteHover(FeaturesSatellite, active || FeaturesSatellite.IsMouseOver);
+            }
+        }
+
         private void AnimateSatellites(bool show)
         {
             if (show)
             {
-                ComputeSatelliteOffsetsDip(out _runningAppsOffsetYDip, out _restartOffsetYDip, out _shutdownOffsetYDip);
+                ComputeSatelliteOffsetsDip(
+                    out _runningAppsOffsetYDip,
+                    out _restartOffsetYDip,
+                    out _shutdownOffsetYDip,
+                    out _featuresOffsetYDip);
 
                 AnimateSatelliteOpen(RunningAppsSatellite, RunningAppsScale, RunningAppsTranslate, _runningAppsOffsetYDip, 0);
                 AnimateSatelliteOpen(RestartSatellite, RestartScale, RestartTranslate, _restartOffsetYDip, 24);
                 AnimateSatelliteOpen(ShutdownSatellite, ShutdownScale, ShutdownTranslate, _shutdownOffsetYDip, 48);
+                AnimateSatelliteOpen(FeaturesSatellite, FeaturesScale, FeaturesTranslate, _featuresOffsetYDip, 72);
                 if (_isRunningAppsActive)
                 {
                     AnimateSatelliteHover(RunningAppsSatellite, true);
+                }
+                if (_isFeaturesActive)
+                {
+                    AnimateSatelliteHover(FeaturesSatellite, true);
                 }
             }
             else
             {
                 _pressedSatelliteButton = null;
                 _isRunningAppsActive = false;
+                _isFeaturesActive = false;
                 AnimateSatelliteClose(RunningAppsSatellite, RunningAppsScale, RunningAppsTranslate);
                 AnimateSatelliteClose(RestartSatellite, RestartScale, RestartTranslate);
                 AnimateSatelliteClose(ShutdownSatellite, ShutdownScale, ShutdownTranslate);
+                AnimateSatelliteClose(FeaturesSatellite, FeaturesScale, FeaturesTranslate);
             }
         }
 
@@ -667,6 +704,7 @@ namespace OrbitLauncher.Views
             if (button == RunningAppsSatellite) return RunningAppsScale;
             if (button == RestartSatellite) return RestartScale;
             if (button == ShutdownSatellite) return ShutdownScale;
+            if (button == FeaturesSatellite) return FeaturesScale;
             return null;
         }
 
@@ -675,7 +713,9 @@ namespace OrbitLauncher.Views
             ScaleTransform scale = GetSatelliteScaleTransform(button);
             if (scale == null) return;
 
-            bool keepActive = hovered || (button == RunningAppsSatellite && _isRunningAppsActive);
+            bool keepActive = hovered ||
+                              (button == RunningAppsSatellite && _isRunningAppsActive) ||
+                              (button == FeaturesSatellite && _isFeaturesActive);
             QuarticEase ease = new QuarticEase { EasingMode = EasingMode.EaseOut };
             TimeSpan dur = TimeSpan.FromMilliseconds(keepActive ? 190 : 180);
 
@@ -737,6 +777,11 @@ namespace OrbitLauncher.Views
             if (string.Equals(tag, "RunningApps", StringComparison.OrdinalIgnoreCase))
             {
                 Action handler = RunningAppsRequested;
+                if (handler != null) handler();
+            }
+            else if (string.Equals(tag, "Features", StringComparison.OrdinalIgnoreCase))
+            {
+                Action handler = FeaturesRequested;
                 if (handler != null) handler();
             }
             else if (string.Equals(tag, "Restart", StringComparison.OrdinalIgnoreCase))

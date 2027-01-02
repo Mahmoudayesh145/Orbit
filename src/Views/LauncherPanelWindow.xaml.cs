@@ -44,6 +44,7 @@ namespace OrbitLauncher.Views
         private bool _isRunningAppsOpen;
         private bool _isBluetoothOpen;
         private bool _isRecorderOpen;
+        private bool _isFeaturesOpen;
         private bool _isModalOrDragActive;
         private bool _isTileContextMenuOpen;
 
@@ -75,6 +76,7 @@ namespace OrbitLauncher.Views
         private ScreenCaptureSession _activeCaptureSession;
         private CaptureHudWindow _activeCaptureHud;
         private ShareStageWindow _activeShareStage;
+        private ImageNotesWindow _imageNotesWindow;
         private bool _isOrbHiddenForCapture;
 
         private Point _tileMouseDownPoint;
@@ -91,6 +93,7 @@ namespace OrbitLauncher.Views
 
         public event Action<bool> ExpandedChanged;
         public event Action<bool> RunningAppsStateChanged;
+        public event Action<bool> FeaturesStateChanged;
         public event Action<bool> CapturePrivacyRequested;
         public event Action ResetPositionRequested;
         public event Action ExitRequested;
@@ -128,8 +131,15 @@ namespace OrbitLauncher.Views
             BluetoothDevicesList.ItemsSource = _bluetoothDevices;
             RecorderWindowList.ItemsSource = _recorderWindows;
             RecorderMonitorList.ItemsSource = _recorderMonitors;
+            ScreenZoomService.Instance.StateChanged += OnScreenZoomStateChanged;
             SourceInitialized += OnSourceInitialized;
-            Closed += delegate { UninstallOutsideClickHook(); ShutdownActiveCaptureSession(); };
+            Closed += delegate
+            {
+                ScreenZoomService.Instance.StateChanged -= OnScreenZoomStateChanged;
+                UninstallOutsideClickHook();
+                ShutdownActiveCaptureSession();
+                ShutdownImageNotesWindow();
+            };
 
             if (!deferInitialRefresh)
             {
@@ -160,6 +170,7 @@ namespace OrbitLauncher.Views
             _isRunningAppsOpen = false;
             _isBluetoothOpen = false;
             _isRecorderOpen = false;
+            _isFeaturesOpen = false;
             UpdateSettingsModeUi();
 
             RefreshAllEntriesState();
@@ -323,6 +334,7 @@ namespace OrbitLauncher.Views
             _isRunningAppsOpen = false;
             _isBluetoothOpen = false;
             _isRecorderOpen = false;
+            _isFeaturesOpen = false;
             _isAddModeOpen = true;
             UpdateSettingsModeUi();
             RepositionNearLastOrbIfExpanded();
@@ -341,6 +353,7 @@ namespace OrbitLauncher.Views
             _isAddModeOpen = false;
             _isRunningAppsOpen = false;
             _isRecorderOpen = false;
+            _isFeaturesOpen = false;
             _isBluetoothOpen = true;
             UpdateSettingsModeUi();
             RepositionNearLastOrbIfExpanded();
@@ -353,6 +366,7 @@ namespace OrbitLauncher.Views
             _isAddModeOpen = false;
             _isRunningAppsOpen = false;
             _isBluetoothOpen = false;
+            _isFeaturesOpen = false;
             _isRecorderOpen = true;
             UpdateSettingsModeUi();
             RepositionNearLastOrbIfExpanded();
@@ -380,11 +394,39 @@ namespace OrbitLauncher.Views
                 _isSettingsOpen = false;
                 _isBluetoothOpen = false;
                 _isRecorderOpen = false;
+                _isFeaturesOpen = false;
                 _isRunningAppsOpen = true;
                 RunningSearchBox.Text = string.Empty;
                 UpdateSettingsModeUi();
                 RepositionNearLastOrbIfExpanded();
                 EnsureRunningAppsLoaded();
+            }
+        }
+
+        public void ToggleFeaturesView(PixelRect orbVisualRectPx)
+        {
+            if (!_isExpanded)
+            {
+                ExpandNearOrb(orbVisualRectPx);
+            }
+
+            if (_isFeaturesOpen)
+            {
+                _isFeaturesOpen = false;
+                UpdateSettingsModeUi();
+                RepositionNearLastOrbIfExpanded();
+            }
+            else
+            {
+                _isAddModeOpen = false;
+                _isSettingsOpen = false;
+                _isBluetoothOpen = false;
+                _isRecorderOpen = false;
+                _isRunningAppsOpen = false;
+                _isFeaturesOpen = true;
+                RefreshFeaturesStateUi();
+                UpdateSettingsModeUi();
+                RepositionNearLastOrbIfExpanded();
             }
         }
 
@@ -1035,9 +1077,26 @@ namespace OrbitLauncher.Views
                 StopRecorderMeterTimer();
             }
 
-            if (_isRecorderOpen)
+            if (_isFeaturesOpen)
+            {
+                HeaderTitle.Text = "Features & Services";
+                FeaturesPanel.Visibility = Visibility.Visible;
+                RecorderPanel.Visibility = Visibility.Collapsed;
+                BluetoothPanel.Visibility = Visibility.Collapsed;
+                RunningAppsPanel.Visibility = Visibility.Collapsed;
+                AddAppPanel.Visibility = Visibility.Collapsed;
+                SettingsPanel.Visibility = Visibility.Collapsed;
+                AppsScrollViewer.Visibility = Visibility.Collapsed;
+                EmptyStateBox.Visibility = Visibility.Collapsed;
+                CategoryBar.Visibility = Visibility.Collapsed;
+                RefreshFeaturesStateUi();
+                AnimateSubViewEntrance(FeaturesPanel, FeaturesPanelTranslate);
+                AnimateFooterHint(false, "Image Board & Touchpad Screen Zoom services");
+            }
+            else if (_isRecorderOpen)
             {
                 HeaderTitle.Text = "Screen Recorder";
+                FeaturesPanel.Visibility = Visibility.Collapsed;
                 RecorderPanel.Visibility = Visibility.Visible;
                 BluetoothPanel.Visibility = Visibility.Collapsed;
                 RunningAppsPanel.Visibility = Visibility.Collapsed;
@@ -1052,6 +1111,7 @@ namespace OrbitLauncher.Views
             else if (_isBluetoothOpen)
             {
                 HeaderTitle.Text = "Bluetooth";
+                FeaturesPanel.Visibility = Visibility.Collapsed;
                 RecorderPanel.Visibility = Visibility.Collapsed;
                 BluetoothPanel.Visibility = Visibility.Visible;
                 RunningAppsPanel.Visibility = Visibility.Collapsed;
@@ -1066,6 +1126,7 @@ namespace OrbitLauncher.Views
             else if (_isRunningAppsOpen)
             {
                 HeaderTitle.Text = "Running Apps";
+                FeaturesPanel.Visibility = Visibility.Collapsed;
                 RecorderPanel.Visibility = Visibility.Collapsed;
                 BluetoothPanel.Visibility = Visibility.Collapsed;
                 RunningAppsPanel.Visibility = Visibility.Visible;
@@ -1080,6 +1141,7 @@ namespace OrbitLauncher.Views
             else if (_isAddModeOpen)
             {
                 HeaderTitle.Text = "Add Applications";
+                FeaturesPanel.Visibility = Visibility.Collapsed;
                 RecorderPanel.Visibility = Visibility.Collapsed;
                 BluetoothPanel.Visibility = Visibility.Collapsed;
                 RunningAppsPanel.Visibility = Visibility.Collapsed;
@@ -1094,6 +1156,7 @@ namespace OrbitLauncher.Views
             else if (_isSettingsOpen)
             {
                 HeaderTitle.Text = "Settings";
+                FeaturesPanel.Visibility = Visibility.Collapsed;
                 RecorderPanel.Visibility = Visibility.Collapsed;
                 BluetoothPanel.Visibility = Visibility.Collapsed;
                 RunningAppsPanel.Visibility = Visibility.Collapsed;
@@ -1112,6 +1175,7 @@ namespace OrbitLauncher.Views
             else
             {
                 HeaderTitle.Text = "Applications";
+                FeaturesPanel.Visibility = Visibility.Collapsed;
                 RecorderPanel.Visibility = Visibility.Collapsed;
                 BluetoothPanel.Visibility = Visibility.Collapsed;
                 RunningAppsPanel.Visibility = Visibility.Collapsed;
@@ -1131,6 +1195,12 @@ namespace OrbitLauncher.Views
             if (runningHandler != null)
             {
                 runningHandler(_isRunningAppsOpen);
+            }
+
+            Action<bool> featuresHandler = FeaturesStateChanged;
+            if (featuresHandler != null)
+            {
+                featuresHandler(_isFeaturesOpen);
             }
         }
 
@@ -1460,7 +1530,13 @@ namespace OrbitLauncher.Views
             if (e.Key == Key.Escape)
             {
                 e.Handled = true;
-                if (_isRecorderOpen)
+                if (_isFeaturesOpen)
+                {
+                    _isFeaturesOpen = false;
+                    UpdateSettingsModeUi();
+                    RepositionNearLastOrbIfExpanded();
+                }
+                else if (_isRecorderOpen)
                 {
                     _isRecorderOpen = false;
                     UpdateSettingsModeUi();
@@ -1594,6 +1670,7 @@ namespace OrbitLauncher.Views
             _isRunningAppsOpen = false;
             _isBluetoothOpen = false;
             _isRecorderOpen = false;
+            _isFeaturesOpen = false;
             _isSettingsOpen = !_isSettingsOpen;
             UpdateSettingsModeUi();
             RepositionNearLastOrbIfExpanded();
@@ -3621,6 +3698,143 @@ namespace OrbitLauncher.Views
                 try { sess.Stop(); } catch { }
             }
             SetOrbHiddenForCapture(false);
+        }
+
+        #endregion
+
+        #region Additional Features / Quick Services Handlers
+
+        private ImageNotesWindow EnsureImageNotesWindow()
+        {
+            if (_imageNotesWindow == null)
+            {
+                _imageNotesWindow = new ImageNotesWindow();
+                _imageNotesWindow.BoardChanged += delegate
+                {
+                    RefreshFeaturesStateUi();
+                };
+            }
+            return _imageNotesWindow;
+        }
+
+        public void ShutdownImageNotesWindow()
+        {
+            if (_imageNotesWindow != null)
+            {
+                ImageNotesWindow w = _imageNotesWindow;
+                _imageNotesWindow = null;
+                w.ForceCloseWindow();
+            }
+        }
+
+        private void OnScreenZoomStateChanged()
+        {
+            Dispatcher.BeginInvoke(new Action(RefreshFeaturesStateUi));
+        }
+
+        private void RefreshFeaturesStateUi()
+        {
+            if (_imageNotesWindow != null && _imageNotesWindow.IsVisible)
+            {
+                ImageBoardStatusText.Text = _imageNotesWindow.IsCollapsed
+                    ? ("Collapsed • " + _imageNotesWindow.ImageCount)
+                    : ("Open • " + _imageNotesWindow.ImageCount);
+                OpenImageBoardBtnText.Text = _imageNotesWindow.IsCollapsed ? "Expand" : "Focus";
+                ToggleBoardCollapseBtn.IsEnabled = true;
+                ToggleBoardCollapseText.Text = _imageNotesWindow.IsCollapsed ? "Expand Bar" : "Collapse Bar";
+            }
+            else
+            {
+                int cnt = _imageNotesWindow != null ? _imageNotesWindow.ImageCount : 0;
+                ImageBoardStatusText.Text = cnt > 0 ? (cnt + " saved") : "Ready";
+                OpenImageBoardBtnText.Text = "Open";
+                ToggleBoardCollapseBtn.IsEnabled = false;
+                ToggleBoardCollapseText.Text = "Collapse Bar";
+            }
+
+            ScreenZoomService zoom = ScreenZoomService.Instance;
+            TouchpadZoomSwitch.IsChecked = zoom.IsEnabled;
+            float shownZoom = Math.Max(1.0f, zoom.TargetZoom);
+            if (zoom.IsEnabled)
+            {
+                TouchpadZoomBadgeText.Text = string.Format("On • {0:0.0}x", shownZoom);
+                TouchpadZoomBadgeText.Foreground = new SolidColorBrush(Color.FromRgb(189, 230, 252));
+                TouchpadZoomBadge.Background = new SolidColorBrush(Color.FromArgb(36, 137, 207, 240));
+                TouchpadZoomBadge.BorderBrush = new SolidColorBrush(Color.FromArgb(95, 137, 207, 240));
+            }
+            else
+            {
+                TouchpadZoomBadgeText.Text = "Off • 1.0x";
+                TouchpadZoomBadgeText.Foreground = (Brush)FindResource("TextSecondaryBrush");
+                TouchpadZoomBadge.Background = new SolidColorBrush(Color.FromArgb(24, 255, 255, 255));
+                TouchpadZoomBadge.BorderBrush = new SolidColorBrush(Color.FromArgb(54, 255, 255, 255));
+            }
+        }
+
+        private void OpenImageBoardBtn_Click(object sender, RoutedEventArgs e)
+        {
+            ImageNotesWindow board = EnsureImageNotesWindow();
+            if (!board.IsVisible) board.Show();
+            if (board.IsCollapsed) board.SetCollapsedState(false);
+            board.Activate();
+            RefreshFeaturesStateUi();
+            Collapse(true);
+        }
+
+        private void QuickPasteBoardBtn_Click(object sender, RoutedEventArgs e)
+        {
+            ImageNotesWindow board = EnsureImageNotesWindow();
+            if (!board.IsVisible) board.Show();
+            if (board.IsCollapsed) board.SetCollapsedState(false);
+            board.PasteFromClipboard();
+            board.Activate();
+            RefreshFeaturesStateUi();
+            Collapse(true);
+        }
+
+        private void ToggleBoardCollapseBtn_Click(object sender, RoutedEventArgs e)
+        {
+            ImageNotesWindow board = EnsureImageNotesWindow();
+            if (!board.IsVisible) board.Show();
+            board.SetCollapsedState(!board.IsCollapsed);
+            RefreshFeaturesStateUi();
+        }
+
+        private void TouchpadZoomSwitch_Click(object sender, RoutedEventArgs e)
+        {
+            bool enable = TouchpadZoomSwitch.IsChecked == true;
+            string err;
+            if (!ScreenZoomService.Instance.SetEnabled(enable, out err))
+            {
+                TouchpadZoomSwitch.IsChecked = false;
+                ShowMissingAlert(null, string.IsNullOrWhiteSpace(err) ? "Could not enable screen zoom." : err);
+            }
+            RefreshFeaturesStateUi();
+        }
+
+        private void ScreenZoomInBtn_Click(object sender, RoutedEventArgs e)
+        {
+            ScreenZoomService.Instance.StepZoom(true);
+            RefreshFeaturesStateUi();
+        }
+
+        private void ScreenZoomOutBtn_Click(object sender, RoutedEventArgs e)
+        {
+            ScreenZoomService.Instance.StepZoom(false);
+            RefreshFeaturesStateUi();
+        }
+
+        private void ResetScreenZoomBtn_Click(object sender, RoutedEventArgs e)
+        {
+            ScreenZoomService.Instance.ResetZoom();
+            RefreshFeaturesStateUi();
+        }
+
+        private void CloseFeaturesPanel_Click(object sender, RoutedEventArgs e)
+        {
+            _isFeaturesOpen = false;
+            UpdateSettingsModeUi();
+            RepositionNearLastOrbIfExpanded();
         }
 
         #endregion

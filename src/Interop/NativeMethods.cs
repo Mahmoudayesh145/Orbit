@@ -43,6 +43,11 @@ namespace OrbitLauncher.Interop
         public const int WM_LBUTTONDOWN = 0x0201;
         public const int WM_RBUTTONDOWN = 0x0204;
         public const int WM_MBUTTONDOWN = 0x0207;
+        public const int WM_MOUSEWHEEL = 0x020A;
+        public const int VK_CONTROL = 0x11;
+
+        [DllImport("user32.dll")]
+        public static extern short GetAsyncKeyState(int vKey);
 
         public const uint SWP_NOSIZE = 0x0001;
         public const uint SWP_NOMOVE = 0x0002;

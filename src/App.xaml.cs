@@ -169,6 +169,7 @@ namespace OrbitLauncher
 
             _orbWindow.OrbClicked += ToggleLauncherPanel;
             _orbWindow.RunningAppsRequested += HandleRunningAppsRequested;
+            _orbWindow.FeaturesRequested += HandleFeaturesRequested;
             _orbWindow.PowerActionRequested += HandlePowerActionRequested;
             _orbWindow.DragStarted += delegate
             {
@@ -214,6 +215,13 @@ namespace OrbitLauncher
                 if (_orbWindow != null)
                 {
                     _orbWindow.SetRunningAppsActive(active);
+                }
+            };
+            _panelWindow.FeaturesStateChanged += delegate(bool active)
+            {
+                if (_orbWindow != null)
+                {
+                    _orbWindow.SetFeaturesActive(active);
                 }
             };
             _panelWindow.CapturePrivacyRequested += HandleCapturePrivacyRequested;
@@ -360,6 +368,13 @@ namespace OrbitLauncher
             _panelWindow.ToggleRunningAppsView(_orbWindow.GetOrbVisualRectPx());
         }
 
+        private void HandleFeaturesRequested()
+        {
+            if (_panelWindow == null || _orbWindow == null) return;
+            _orbWindow.EnsureVisibleOnValidMonitor();
+            _panelWindow.ToggleFeaturesView(_orbWindow.GetOrbVisualRectPx());
+        }
+
         private void HandlePowerActionRequested(PowerActionKind action)
         {
             if (_orbWindow == null) return;
@@ -471,9 +486,12 @@ namespace OrbitLauncher
 
         protected override void OnExit(ExitEventArgs e)
         {
+            ScreenZoomService.Instance.ShutdownImmediate();
+
             if (_panelWindow != null)
             {
                 _panelWindow.ShutdownActiveCaptureSession();
+                _panelWindow.ShutdownImageNotesWindow();
             }
 
             SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;

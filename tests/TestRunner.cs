@@ -44,6 +44,8 @@ namespace OrbitLauncher.Tests
             Run("Recorder_PresetsAndAudioServices", TestRecorderAndGameBarEntries);
             Run("Recorder_LockedAppMp4AndMicMute", TestLockedWindowRecordingAndMicIsolation);
             Run("Recorder_FullScreenExcludesTaskbarAndHud", TestFullScreenExcludesTaskbarAndCaptureHud);
+            Run("Features_ScreenZoomPinchAndReset", TestScreenZoomPinchAndReset);
+            Run("Features_ImageBoardPasteCollapseExpand", TestImageNotesBoardPasteCollapseExpand);
 
             Console.WriteLine(string.Format("Results: {0} passed, {1} failed", _passed, _failed));
             return _failed == 0 ? 0 : 1;
@@ -810,7 +812,7 @@ namespace OrbitLauncher.Tests
                     Left = left,
                     Top = top,
                     WindowStyle = WindowStyle.None,
-                    Topmost = false,
+                    Topmost = true,
                     ShowInTaskbar = false,
                     Background = new SolidColorBrush(Color.FromRgb(20, 180, 90))
                 };
@@ -832,10 +834,13 @@ namespace OrbitLauncher.Tests
                 session = new ScreenCaptureSession(opts, true);
                 hud.AttachSession(session, opts);
                 hud.Show();
+                // Ensure CaptureHudWindow stays directly above limeBg in topmost Z-order
+                hud.Topmost = false;
+                hud.Topmost = true;
                 // Position HUD directly over the bright Lime background window
                 hud.Left = left + 180;
                 hud.Top = top + 40;
-                PumpDispatcher(180);
+                PumpDispatcher(200);
 
                 Assert(hud.IsExcludedFromCapture(),
                     "Expected CaptureHudWindow to report active WDA_EXCLUDEFROMCAPTURE affinity.");
@@ -892,6 +897,93 @@ namespace OrbitLauncher.Tests
                 if (hud != null) { try { hud.Close(); } catch { } }
                 if (limeBg != null) { try { limeBg.Close(); } catch { } }
                 try { Directory.Delete(tempDir, true); } catch { }
+            }
+        }
+
+        private static void TestScreenZoomPinchAndReset()
+        {
+            ScreenZoomService zoom = ScreenZoomService.Instance;
+            try
+            {
+                string err;
+                bool ok = zoom.SetEnabled(true, out err);
+                Assert(ok && zoom.IsEnabled, "Expected ScreenZoomService.SetEnabled(true) to succeed: " + err);
+                Assert(Math.Abs(zoom.CurrentZoom - 1.0f) < 0.01f, "Expected initial screen zoom 1.0x.");
+
+                // Simulate two-finger touchpad spread (distance ratio > 1.0)
+                zoom.AdjustZoomByPinchRatio(1.45, 500, 350);
+                PumpDispatcher(220);
+                Assert(zoom.TargetZoom > 1.35f && zoom.CurrentZoom > 1.15f,
+                    string.Format("Expected screen zoom > 1.15x after spread, got target={0:0.00} current={1:0.00}", zoom.TargetZoom, zoom.CurrentZoom));
+
+                // Simulate two-finger touchpad pinch inward
+                zoom.AdjustZoomByPinchRatio(0.55, 500, 350);
+                PumpDispatcher(220);
+                Assert(zoom.TargetZoom < 1.25f, "Expected zoom to decrease when pinching in.");
+
+                // Simulate Ctrl+Wheel zoom in then turn OFF service -> must smoothly restore 1.0x normal screen
+                zoom.AdjustZoomByWheelDelta(240, 500, 350);
+                PumpDispatcher(180);
+                Assert(zoom.TargetZoom > 1.25f, "Expected Ctrl+Wheel zoom increase.");
+
+                Assert(zoom.SetEnabled(false, out err) && !zoom.IsEnabled, "Expected SetEnabled(false) to turn off zoom service.");
+                PumpDispatcher(650);
+                Assert(Math.Abs(zoom.TargetZoom - 1.0f) < 0.01f && Math.Abs(zoom.CurrentZoom - 1.0f) < 0.01f,
+                    string.Format("Expected zoom reset to 1.0x when service disabled, got target={0:0.00} current={1:0.00}", zoom.TargetZoom, zoom.CurrentZoom));
+            }
+            finally
+            {
+                zoom.ShutdownImmediate();
+            }
+        }
+
+        private static void TestImageNotesBoardPasteCollapseExpand()
+        {
+            ImageNotesWindow board = null;
+            try
+            {
+                board = new ImageNotesWindow();
+                board.Show();
+                PumpDispatcher(140);
+                Assert(!board.IsCollapsed && board.ImageCount == 0, "Expected ImageNotesWindow initially expanded and empty.");
+
+                // Paint a crisp test bitmap, put on Clipboard, and test real Ctrl+V / PasteFromClipboard!
+                DrawingVisual dv = new DrawingVisual();
+                using (DrawingContext dc = dv.RenderOpen())
+                {
+                    dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(137, 207, 240)), null, new Rect(0, 0, 180, 110));
+                }
+                RenderTargetBitmap rtb = new RenderTargetBitmap(180, 110, 96, 96, PixelFormats.Pbgra32);
+                rtb.Render(dv);
+                rtb.Freeze();
+
+                Clipboard.SetImage(rtb);
+                PumpDispatcher(40);
+                bool pasted = board.PasteFromClipboard();
+                PumpDispatcher(80);
+                Assert(pasted && board.ImageCount == 1, "Expected PasteFromClipboard to add copied image.");
+
+                board.AddImageSource(rtb, "Second Check");
+                PumpDispatcher(60);
+                Assert(board.ImageCount == 2, "Expected 2 pinned images.");
+
+                board.SetCollapsedState(true);
+                PumpDispatcher(120);
+                Assert(board.IsCollapsed && board.ActualHeight < 90.0,
+                    "Expected collapsed bar height < 90 DIP, got " + board.ActualHeight);
+
+                board.SetCollapsedState(false);
+                PumpDispatcher(120);
+                Assert(!board.IsCollapsed && board.ActualHeight > 220.0,
+                    "Expected expanded ImageNotesWindow height > 220 DIP, got " + board.ActualHeight);
+
+                board.ClearImages();
+                Assert(board.ImageCount == 0, "Expected ClearImages to reset count to 0.");
+            }
+            finally
+            {
+                try { Clipboard.Clear(); } catch { }
+                if (board != null) { try { board.ForceCloseWindow(); } catch { } }
             }
         }
 
