@@ -78,6 +78,9 @@ namespace OrbitLauncher.Views
         private ShareStageWindow _activeShareStage;
         private ImageNotesWindow _imageNotesWindow;
         private bool _isOrbHiddenForCapture;
+        private bool _hasWarmedEntries;
+        private bool _isBackgroundValidating;
+        private bool _categoryBarBuilt;
 
         private Point _tileMouseDownPoint;
         private AppEntry _dragSourceEntry;
@@ -152,6 +155,18 @@ namespace OrbitLauncher.Views
             RefreshAllEntriesState();
             RebuildCategoryBar();
             ApplyCategoryFilter();
+            _hasWarmedEntries = true;
+            _categoryBarBuilt = true;
+            try
+            {
+                PanelRoot.Measure(new Size(CardVisualWidthDip, 460.0));
+                PanelRoot.Arrange(new Rect(new Size(CardVisualWidthDip, Math.Max(140.0, Math.Min(452.0, PanelRoot.DesiredSize.Height)))));
+                AppsItemsControl.ApplyTemplate();
+                AppsItemsControl.UpdateLayout();
+            }
+            catch
+            {
+            }
         }
 
         private void OnSourceInitialized(object sender, EventArgs e)
@@ -171,20 +186,34 @@ namespace OrbitLauncher.Views
             _isBluetoothOpen = false;
             _isRecorderOpen = false;
             _isFeaturesOpen = false;
-            UpdateSettingsModeUi();
 
-            RefreshAllEntriesState();
-            ApplyCategoryFilter();
-            RebuildCategoryBar();
+            // Start the Orb satellite open animation immediately at t=0 before layout work!
+            NotifyExpandedChanged(true);
+
+            UpdateSettingsModeUiCore(true);
+
+            if (!_hasWarmedEntries)
+            {
+                RefreshAllEntriesState();
+                ApplyCategoryFilter();
+                RebuildCategoryBar();
+                _hasWarmedEntries = true;
+                _categoryBarBuilt = true;
+            }
+            else if (!_categoryBarBuilt)
+            {
+                RebuildCategoryBar();
+                _categoryBarBuilt = true;
+            }
 
             PanelPlacementResult placement = ComputeAndApplyPlacement(orbVisualRectPx);
 
             PanelRoot.RenderTransformOrigin = new Point(placement.TransformOriginX, placement.TransformOriginY);
             PanelRoot.Opacity = 0.0;
-            PanelScale.ScaleX = 0.91;
-            PanelScale.ScaleY = 0.91;
-            PanelTranslate.X = placement.SlideOffsetXPx * 0.8;
-            PanelTranslate.Y = placement.SlideOffsetYPx * 0.8;
+            PanelScale.ScaleX = 0.93;
+            PanelScale.ScaleY = 0.93;
+            PanelTranslate.X = placement.SlideOffsetXPx * 0.72;
+            PanelTranslate.Y = placement.SlideOffsetYPx * 0.72;
 
             double preScale = placement.MonitorScaleFactor > 0 ? placement.MonitorScaleFactor : 1.0;
             double preMarginPx = CardShadowMarginDip * preScale;
@@ -207,17 +236,71 @@ namespace OrbitLauncher.Views
             }
 
             QuarticEase easeOut = new QuarticEase { EasingMode = EasingMode.EaseOut };
-            TimeSpan dur = TimeSpan.FromMilliseconds(260);
+            TimeSpan dur = TimeSpan.FromMilliseconds(220);
 
-            PanelRoot.BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(230)) { EasingFunction = easeOut });
+            PanelRoot.BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(195)) { EasingFunction = easeOut });
             PanelScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.0, dur) { EasingFunction = easeOut });
             PanelScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.0, dur) { EasingFunction = easeOut });
             PanelTranslate.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(0.0, dur) { EasingFunction = easeOut });
             PanelTranslate.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0.0, dur) { EasingFunction = easeOut });
 
-            PlayTilesEntranceAnimation();
+            PlayTilesEntranceImmediateIfMaterialized();
             InstallOutsideClickHook();
-            NotifyExpandedChanged(true);
+            RefreshAvailabilityInBackground();
+        }
+
+        private void RefreshAvailabilityInBackground()
+        {
+            if (_isBackgroundValidating || _config == null || _config.Apps == null || _config.Apps.Count == 0)
+            {
+                return;
+            }
+            _isBackgroundValidating = true;
+            List<AppEntry> snapshot = new List<AppEntry>(_config.Apps);
+
+            Thread bg = new Thread(delegate()
+            {
+                try
+                {
+                    for (int i = 0; i < snapshot.Count; i++)
+                    {
+                        AppEntry e = snapshot[i];
+                        bool prevMissing = e.IsMissing;
+                        string prevHint = e.StatusHint;
+
+                        // Validate onto temporary status cleanly, then update UI-bound props on Dispatcher if changed.
+                        AppEntry probe = new AppEntry
+                        {
+                            Name = e.Name,
+                            SourcePath = e.SourcePath,
+                            TargetPath = e.TargetPath
+                        };
+                        AppLauncherService.ValidateAvailability(probe);
+
+                        if (probe.IsMissing != prevMissing || !string.Equals(probe.StatusHint, prevHint, StringComparison.Ordinal))
+                        {
+                            AppEntry target = e;
+                            bool newMissing = probe.IsMissing;
+                            string newHint = probe.StatusHint;
+                            Dispatcher.BeginInvoke(new Action(delegate
+                            {
+                                target.IsMissing = newMissing;
+                                target.StatusHint = newHint;
+                            }), System.Windows.Threading.DispatcherPriority.Background);
+                        }
+                    }
+                }
+                catch
+                {
+                }
+                finally
+                {
+                    _isBackgroundValidating = false;
+                }
+            });
+            bg.IsBackground = true;
+            bg.SetApartmentState(ApartmentState.STA);
+            bg.Start();
         }
 
         private PanelPlacementResult ComputeAndApplyPlacement(PixelRect orbVisualRectPx)
@@ -1044,7 +1127,7 @@ namespace OrbitLauncher.Views
 
         private void UpdateEmptyStateUi()
         {
-            if (_isSettingsOpen || _isAddModeOpen || _isRunningAppsOpen || _isBluetoothOpen)
+            if (_isSettingsOpen || _isAddModeOpen || _isRunningAppsOpen || _isBluetoothOpen || _isRecorderOpen || _isFeaturesOpen)
             {
                 AppsScrollViewer.Visibility = Visibility.Collapsed;
                 EmptyStateBox.Visibility = Visibility.Collapsed;
@@ -1071,6 +1154,11 @@ namespace OrbitLauncher.Views
         }
 
         private void UpdateSettingsModeUi()
+        {
+            UpdateSettingsModeUiCore(false);
+        }
+
+        private void UpdateSettingsModeUiCore(bool skipAppsEntranceAnimation)
         {
             if (!_isRecorderOpen)
             {
@@ -1181,14 +1269,23 @@ namespace OrbitLauncher.Views
                 RunningAppsPanel.Visibility = Visibility.Collapsed;
                 AddAppPanel.Visibility = Visibility.Collapsed;
                 SettingsPanel.Visibility = Visibility.Collapsed;
-                RebuildCategoryBar();
+                if (!_categoryBarBuilt)
+                {
+                    RebuildCategoryBar();
+                    _categoryBarBuilt = true;
+                }
                 UpdateEmptyStateUi();
-                if (AppsScrollViewer.Visibility == Visibility.Visible)
+                if (!skipAppsEntranceAnimation && AppsScrollViewer.Visibility == Visibility.Visible)
                 {
                     AnimateSubViewEntrance(AppsScrollViewer, AppsViewTranslate);
+                    PlayTilesEntranceAnimation();
+                }
+                else
+                {
+                    AppsViewTranslate.Y = 0.0;
+                    AppsScrollViewer.Opacity = 1.0;
                 }
                 AnimateFooterHint(false, "Click icon to launch • Drag to reorder");
-                PlayTilesEntranceAnimation();
             }
 
             Action<bool> runningHandler = RunningAppsStateChanged;
@@ -2357,17 +2454,65 @@ namespace OrbitLauncher.Views
             return st;
         }
 
+        private void PlayTilesEntranceImmediateIfMaterialized()
+        {
+            if (!_isExpanded || _isAddModeOpen || _isSettingsOpen || _isRunningAppsOpen || _isBluetoothOpen || _isRecorderOpen || _isFeaturesOpen)
+            {
+                return;
+            }
+
+            if (AppsItemsControl.ItemContainerGenerator.Status != System.Windows.Controls.Primitives.GeneratorStatus.ContainersGenerated)
+            {
+                return;
+            }
+
+            QuarticEase easeOut = new QuarticEase { EasingMode = EasingMode.EaseOut };
+            TimeSpan dur = TimeSpan.FromMilliseconds(200);
+            int animatedLimit = Math.Min(_visibleApps.Count, 16);
+
+            for (int i = 0; i < animatedLimit; i++)
+            {
+                DependencyObject container = AppsItemsControl.ItemContainerGenerator.ContainerFromIndex(i);
+                Border bd = FindNamedChild<Border>(container, "TileBorder");
+                if (bd == null) continue;
+
+                ScaleTransform tileScale;
+                TranslateTransform tileTranslate;
+                EnsureMutableTransformPair(bd, out tileScale, out tileTranslate);
+
+                TimeSpan delay = TimeSpan.FromMilliseconds(Math.Min(i * 4, 32));
+                if (tileScale != null)
+                {
+                    tileScale.ScaleX = 0.94;
+                    tileScale.ScaleY = 0.94;
+                    tileScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.94, 1.0, dur) { BeginTime = delay, EasingFunction = easeOut });
+                    tileScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.94, 1.0, dur) { BeginTime = delay, EasingFunction = easeOut });
+                }
+
+                if (tileTranslate != null)
+                {
+                    tileTranslate.Y = 5.0;
+                    tileTranslate.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(5.0, 0.0, dur) { BeginTime = delay, EasingFunction = easeOut });
+                }
+            }
+        }
+
         private void PlayTilesEntranceAnimation()
         {
             Dispatcher.BeginInvoke(new Action(delegate
             {
-                if (!_isExpanded || _isAddModeOpen || _isSettingsOpen) return;
+                if (!_isExpanded || _isAddModeOpen || _isSettingsOpen || _isRunningAppsOpen || _isBluetoothOpen || _isRecorderOpen || _isFeaturesOpen)
+                {
+                    return;
+                }
 
                 AppsItemsControl.UpdateLayout();
                 QuarticEase easeOut = new QuarticEase { EasingMode = EasingMode.EaseOut };
-                TimeSpan dur = TimeSpan.FromMilliseconds(250);
+                TimeSpan dur = TimeSpan.FromMilliseconds(210);
 
-                for (int i = 0; i < _visibleApps.Count; i++)
+                // Only animate tiles visible in the initial viewport (first 16) so offscreen rows don't waste animation clocks.
+                int animatedLimit = Math.Min(_visibleApps.Count, 16);
+                for (int i = 0; i < animatedLimit; i++)
                 {
                     DependencyObject container = AppsItemsControl.ItemContainerGenerator.ContainerFromIndex(i);
                     Border bd = FindNamedChild<Border>(container, "TileBorder");
@@ -2377,9 +2522,9 @@ namespace OrbitLauncher.Views
                     TranslateTransform tileTranslate;
                     EnsureMutableTransformPair(bd, out tileScale, out tileTranslate);
 
-                    TimeSpan delay = TimeSpan.FromMilliseconds(Math.Min(i * 10, 90));
+                    TimeSpan delay = TimeSpan.FromMilliseconds(Math.Min(i * 6, 48));
                     bd.Opacity = 0.0;
-                    DoubleAnimation fade = new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(220))
+                    DoubleAnimation fade = new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(185))
                     {
                         BeginTime = delay,
                         EasingFunction = easeOut
@@ -2388,16 +2533,16 @@ namespace OrbitLauncher.Views
 
                     if (tileScale != null)
                     {
-                        tileScale.ScaleX = 0.92;
-                        tileScale.ScaleY = 0.92;
-                        tileScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.92, 1.0, dur) { BeginTime = delay, EasingFunction = easeOut });
-                        tileScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.92, 1.0, dur) { BeginTime = delay, EasingFunction = easeOut });
+                        tileScale.ScaleX = 0.94;
+                        tileScale.ScaleY = 0.94;
+                        tileScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.94, 1.0, dur) { BeginTime = delay, EasingFunction = easeOut });
+                        tileScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.94, 1.0, dur) { BeginTime = delay, EasingFunction = easeOut });
                     }
 
                     if (tileTranslate != null)
                     {
-                        tileTranslate.Y = 8.0;
-                        tileTranslate.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(8.0, 0.0, dur) { BeginTime = delay, EasingFunction = easeOut });
+                        tileTranslate.Y = 6.0;
+                        tileTranslate.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(6.0, 0.0, dur) { BeginTime = delay, EasingFunction = easeOut });
                     }
                 }
             }), System.Windows.Threading.DispatcherPriority.Loaded);

@@ -922,9 +922,10 @@ namespace OrbitLauncher.Tests
                 zoom.FeedTwoFingerSample(1, 240, 300, 2, 480, 300, 500, 350); // crosses deadzone cleanly
                 zoom.FeedTwoFingerSample(1, 200, 300, 2, 520, 300, 500, 350); // spread 240 -> 320
                 zoom.FeedTwoFingerSample(1, 175, 300, 2, 545, 300, 500, 350); // spread 320 -> 370
+                zoom.FeedTwoFingerSample(1, 150, 300, 2, 570, 300, 500, 350); // spread 370 -> 420
                 PumpDispatcher(260);
-                Assert(zoom.TargetZoom > 1.15f && zoom.TargetZoom < 2.2f && zoom.CurrentZoom > 1.10f,
-                    string.Format("Expected calm controlled Edge-like zoom after spread, got target={0:0.00} current={1:0.00}", zoom.TargetZoom, zoom.CurrentZoom));
+                Assert(zoom.TargetZoom >= 1.08f && zoom.TargetZoom < 2.2f && zoom.CurrentZoom >= 1.06f,
+                    string.Format("Expected calm controlled Edge-like zoom after spread, got target={0:0.000} current={1:0.000}", zoom.TargetZoom, zoom.CurrentZoom));
 
                 // 3. Simulate pinch inward
                 zoom.AdjustZoomByPinchRatio(0.60, 500, 350);

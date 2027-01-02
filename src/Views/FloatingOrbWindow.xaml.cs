@@ -356,9 +356,9 @@ namespace OrbitLauncher.Views
                     out _featuresOffsetYDip);
 
                 AnimateSatelliteOpen(RunningAppsSatellite, RunningAppsScale, RunningAppsTranslate, _runningAppsOffsetYDip, 0);
-                AnimateSatelliteOpen(RestartSatellite, RestartScale, RestartTranslate, _restartOffsetYDip, 24);
-                AnimateSatelliteOpen(ShutdownSatellite, ShutdownScale, ShutdownTranslate, _shutdownOffsetYDip, 48);
-                AnimateSatelliteOpen(FeaturesSatellite, FeaturesScale, FeaturesTranslate, _featuresOffsetYDip, 72);
+                AnimateSatelliteOpen(RestartSatellite, RestartScale, RestartTranslate, _restartOffsetYDip, 14);
+                AnimateSatelliteOpen(ShutdownSatellite, ShutdownScale, ShutdownTranslate, _shutdownOffsetYDip, 28);
+                AnimateSatelliteOpen(FeaturesSatellite, FeaturesScale, FeaturesTranslate, _featuresOffsetYDip, 42);
                 if (_isRunningAppsActive)
                 {
                     AnimateSatelliteHover(RunningAppsSatellite, true);
@@ -391,8 +391,8 @@ namespace OrbitLauncher.Views
             root.IsHitTestVisible = true;
 
             QuarticEase easeOut = new QuarticEase { EasingMode = EasingMode.EaseOut };
-            TimeSpan dur = TimeSpan.FromMilliseconds(270);
-            TimeSpan fadeDur = TimeSpan.FromMilliseconds(210);
+            TimeSpan dur = TimeSpan.FromMilliseconds(225);
+            TimeSpan fadeDur = TimeSpan.FromMilliseconds(185);
             TimeSpan delay = TimeSpan.FromMilliseconds(delayMs);
 
             root.BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, fadeDur) { BeginTime = delay, EasingFunction = easeOut });
@@ -407,14 +407,14 @@ namespace OrbitLauncher.Views
             if (root.Visibility != Visibility.Visible) return;
 
             CubicEase easeInOut = new CubicEase { EasingMode = EasingMode.EaseInOut };
-            TimeSpan dur = TimeSpan.FromMilliseconds(185);
+            TimeSpan dur = TimeSpan.FromMilliseconds(175);
 
             DoubleAnimation fade = new DoubleAnimation(0.0, dur) { EasingFunction = easeInOut };
             fade.Completed += delegate
             {
                 if (!_isExpanded)
                 {
-                    root.Visibility = Visibility.Collapsed;
+                    root.Visibility = Visibility.Hidden;
                 }
             };
 
