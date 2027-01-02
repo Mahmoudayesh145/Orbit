@@ -3358,8 +3358,9 @@ namespace OrbitLauncher.Views
                     if (_activeCaptureSession == null && sysMuted)
                     {
                         // Reflect real system mute when opening drawer if hardware mic is muted.
-                        RecorderWinMicStatusText.Text = "Win Mic: Muted (Click Unmute)";
+                        RecorderWinMicStatusText.Text = "Win Mic: Muted";
                         RecorderWinMicStatusText.Foreground = new SolidColorBrush(Color.FromRgb(252, 165, 165));
+                        RecorderWinMicStatusBtn.ToolTip = "Windows microphone is muted — click to unmute";
                     }
                     else
                     {
@@ -3367,6 +3368,9 @@ namespace OrbitLauncher.Views
                         RecorderWinMicStatusText.Foreground = sysMuted
                             ? new SolidColorBrush(Color.FromRgb(252, 165, 165))
                             : (Brush)FindResource("TextSecondaryBrush");
+                        RecorderWinMicStatusBtn.ToolTip = sysMuted
+                            ? "Windows microphone is muted — click to unmute"
+                            : "Windows microphone is active — click to mute";
                     }
 
                     RefreshRecorderStateUi();
@@ -3426,10 +3430,13 @@ namespace OrbitLauncher.Views
             StartStopRecordBtn.BorderBrush = new SolidColorBrush(Color.FromArgb(130, 255, 160, 174));
 
             bool sysMuted = MicrophoneService.IsSystemMicMuted();
-            RecorderWinMicStatusText.Text = sysMuted ? "Win Mic: Muted (Click Unmute)" : "Win Mic: Active";
+            RecorderWinMicStatusText.Text = sysMuted ? "Win Mic: Muted" : "Win Mic: Active";
             RecorderWinMicStatusText.Foreground = sysMuted
                 ? new SolidColorBrush(Color.FromRgb(252, 165, 165))
                 : (Brush)FindResource("TextSecondaryBrush");
+            RecorderWinMicStatusBtn.ToolTip = sysMuted
+                ? "Windows microphone is muted — click to unmute"
+                : "Windows microphone is active — click to mute";
         }
 
         private void StartRecorderMeterTimer()
@@ -3919,28 +3926,28 @@ namespace OrbitLauncher.Views
         private void OpenImageBoardBtn_Click(object sender, RoutedEventArgs e)
         {
             ImageNotesWindow board = EnsureImageNotesWindow();
-            if (!board.IsVisible) board.Show();
             if (board.IsCollapsed) board.SetCollapsedState(false);
-            board.Activate();
             RefreshFeaturesStateUi();
             Collapse(true);
+            board.BringToFrontAndEnsurePinned();
+            RefreshFeaturesStateUi();
         }
 
         private void QuickPasteBoardBtn_Click(object sender, RoutedEventArgs e)
         {
             ImageNotesWindow board = EnsureImageNotesWindow();
-            if (!board.IsVisible) board.Show();
             if (board.IsCollapsed) board.SetCollapsedState(false);
             board.PasteFromClipboard();
-            board.Activate();
             RefreshFeaturesStateUi();
             Collapse(true);
+            board.BringToFrontAndEnsurePinned();
+            RefreshFeaturesStateUi();
         }
 
         private void ToggleBoardCollapseBtn_Click(object sender, RoutedEventArgs e)
         {
             ImageNotesWindow board = EnsureImageNotesWindow();
-            if (!board.IsVisible) board.Show();
+            board.BringToFrontAndEnsurePinned();
             board.SetCollapsedState(!board.IsCollapsed);
             RefreshFeaturesStateUi();
         }

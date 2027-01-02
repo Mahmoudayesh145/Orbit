@@ -46,6 +46,7 @@ namespace OrbitLauncher.Tests
             Run("Recorder_FullScreenExcludesTaskbarAndHud", TestFullScreenExcludesTaskbarAndCaptureHud);
             Run("Features_ScreenZoomPinchAndReset", TestScreenZoomPinchAndReset);
             Run("Features_ImageBoardPasteCollapseExpand", TestImageNotesBoardPasteCollapseExpand);
+            Run("UI_NoOverlappingLabelsOrButtons", TestUiNoOverlappingLabelsOrButtons);
 
             Console.WriteLine(string.Format("Results: {0} passed, {1} failed", _passed, _failed));
             return _failed == 0 ? 0 : 1;
@@ -958,6 +959,13 @@ namespace OrbitLauncher.Tests
                 PumpDispatcher(140);
                 Assert(!board.IsCollapsed && board.ImageCount == 0, "Expected ImageNotesWindow initially expanded and empty.");
 
+                IntPtr boardHwnd = new System.Windows.Interop.WindowInteropHelper(board).Handle;
+                long exStyle = GetWindowLongPtrTest(boardHwnd, -20).ToInt64();
+                const long wsExToolWindow = 0x00000080;
+                const long wsExAppWindow = 0x00040000;
+                Assert((exStyle & wsExToolWindow) != 0 && (exStyle & wsExAppWindow) == 0,
+                    "Expected ImageNotesWindow to have WS_EX_TOOLWINDOW (and no WS_EX_APPWINDOW) so it stays visible across virtual desktops.");
+
                 // Paint a crisp test bitmap, put on Clipboard, and test real Ctrl+V / PasteFromClipboard!
                 DrawingVisual dv = new DrawingVisual();
                 using (DrawingContext dc = dv.RenderOpen())
@@ -978,15 +986,40 @@ namespace OrbitLauncher.Tests
                 PumpDispatcher(60);
                 Assert(board.ImageCount == 2, "Expected 2 pinned images.");
 
+                // Test copying image BACK OUT to Clipboard from the board!
+                Clipboard.Clear();
+                PumpDispatcher(30);
+                bool copiedOut = board.CopySelectedToClipboard();
+                PumpDispatcher(60);
+                Assert(copiedOut && Clipboard.ContainsImage(), "Expected CopySelectedToClipboard to copy image back out to Windows Clipboard.");
+                Assert(Clipboard.ContainsData("PNG"), "Expected CopySelectedToClipboard to also write crisp PNG format to Clipboard.");
+                BitmapSource outImg = Clipboard.GetImage();
+                Assert(outImg != null && outImg.PixelWidth == 180 && outImg.PixelHeight == 110,
+                    "Expected copied-out clipboard bitmap dimensions 180x110.");
+
+                // Verify unfocus / minimize attempt does NOT minimize or hide the board while open!
+                board.WindowState = WindowState.Minimized;
+                PumpDispatcher(80);
+                Assert(board.IsVisible && board.WindowState == WindowState.Normal && board.Topmost,
+                    "Expected ImageNotesWindow to resist minimizing and remain visible + topmost when unfocused.");
+
+                // Verify zero horizontal overlap between controls in Expanded state (Header & Toolbar)
+                board.UpdateLayout();
+                AssertControlsDoNotOverlap(board, new string[] { "HeaderTitleText", "CountBadge", "PinTopBtn", "CollapseBoardBtn", "CloseBoardBtn" }, "Expanded Header");
+                AssertControlsDoNotOverlap(board, new string[] { "PasteBoardBtn", "CopyBoardBtn", "BrowseImageBtn", "ZoomToggleBtn" }, "Expanded Toolbar");
+
                 board.SetCollapsedState(true);
                 PumpDispatcher(120);
-                Assert(board.IsCollapsed && board.ActualHeight < 90.0,
-                    "Expected collapsed bar height < 90 DIP, got " + board.ActualHeight);
+                Assert(board.IsCollapsed && board.ActualHeight < 90.0 && board.ActualWidth >= 340.0,
+                    "Expected collapsed bar height < 90 DIP and non-crowded width >= 340 DIP, got " + board.ActualWidth + "x" + board.ActualHeight);
+
+                board.UpdateLayout();
+                AssertControlsDoNotOverlap(board, new string[] { "CollapsedCountText", "CollapsedPasteBtn", "CollapsedCopyBtn", "ExpandBoardBtn" }, "Collapsed Bar");
 
                 board.SetCollapsedState(false);
                 PumpDispatcher(120);
-                Assert(!board.IsCollapsed && board.ActualHeight > 220.0,
-                    "Expected expanded ImageNotesWindow height > 220 DIP, got " + board.ActualHeight);
+                Assert(!board.IsCollapsed && board.ActualHeight > 220.0 && board.ActualWidth >= 460.0,
+                    "Expected expanded ImageNotesWindow >= 460x220 DIP, got " + board.ActualWidth + "x" + board.ActualHeight);
 
                 board.ClearImages();
                 Assert(board.ImageCount == 0, "Expected ClearImages to reset count to 0.");
@@ -998,12 +1031,166 @@ namespace OrbitLauncher.Tests
             }
         }
 
+        private static void AssertControlsDoNotOverlap(FrameworkElement scope, string[] elementNames, string contextLabel)
+        {
+            Rect[] rects = new Rect[elementNames.Length];
+            for (int i = 0; i < elementNames.Length; i++)
+            {
+                FrameworkElement fe = scope.FindName(elementNames[i]) as FrameworkElement;
+                Assert(fe != null && fe.Visibility == Visibility.Visible && fe.ActualWidth > 0 && fe.ActualHeight > 0,
+                    contextLabel + ": missing or collapsed control '" + elementNames[i] + "'");
+                rects[i] = fe.TransformToAncestor(scope).TransformBounds(new Rect(0, 0, fe.ActualWidth, fe.ActualHeight));
+            }
+
+            for (int i = 0; i < rects.Length - 1; i++)
+            {
+                double gap = rects[i + 1].Left - rects[i].Right;
+                Assert(gap >= 1.5,
+                    string.Format("{0}: '{1}' (right={2:0.0}) overlaps or touches '{3}' (left={4:0.0})",
+                        contextLabel, elementNames[i], rects[i].Right, elementNames[i + 1], rects[i + 1].Left));
+            }
+        }
+
+        private static void TestUiNoOverlappingLabelsOrButtons()
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "OrbitUiLayoutTest_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            LauncherPanelWindow panel = null;
+            try
+            {
+                if (Application.Current == null)
+                {
+                    App resHost = new App();
+                    resHost.InitializeComponent();
+                }
+
+                ConfigStore store = new ConfigStore(tempDir);
+                LauncherConfig cfg = new LauncherConfig();
+                panel = new LauncherPanelWindow(store, cfg, true);
+                panel.Left = -10000;
+                panel.Top = -10000;
+                panel.Show();
+                PumpDispatcher(100);
+
+                // 1. Check RecorderMonitorList long monitor text never overlaps SELECTED badge
+                System.Windows.Controls.ItemsControl monList = panel.FindName("RecorderMonitorList") as System.Windows.Controls.ItemsControl;
+                System.Windows.Controls.ScrollViewer monScroll = panel.FindName("RecorderMonitorScroll") as System.Windows.Controls.ScrollViewer;
+                System.Windows.Controls.ScrollViewer winScroll = panel.FindName("RecorderWindowScroll") as System.Windows.Controls.ScrollViewer;
+                FrameworkElement recPanel = panel.FindName("RecorderPanel") as FrameworkElement;
+                FrameworkElement recFooterBtn = FindButtonByContent(recPanel, "Open Captures Folder");
+                System.Windows.Controls.TextBlock recStatus = panel.FindName("RecorderSavedStatusText") as System.Windows.Controls.TextBlock;
+
+                recPanel.Visibility = Visibility.Visible;
+                if (winScroll != null) winScroll.Visibility = Visibility.Collapsed;
+                if (monScroll != null) monScroll.Visibility = Visibility.Visible;
+
+                List<MonitorRowStub> fakeMons = new List<MonitorRowStub>();
+                fakeMons.Add(new MonitorRowStub
+                {
+                    DisplayLabel = "Monitor 1 (1366x738 • No Taskbar) • Primary",
+                    IsSelected = true
+                });
+                monList.ItemsSource = fakeMons;
+                if (recStatus != null) recStatus.Text = "Saved Desktop capture FullScreen_VeryLongTimestamp_20270101.mp4";
+                panel.UpdateLayout();
+                PumpDispatcher(60);
+
+                DependencyObject monContainer = monList.ItemContainerGenerator.ContainerFromIndex(0);
+                Assert(monContainer != null, "Expected RecorderMonitorList container for item 0.");
+                System.Windows.Controls.TextBlock labelTb = FindVisualDescendant<System.Windows.Controls.TextBlock>(monContainer, delegate(System.Windows.Controls.TextBlock tb)
+                {
+                    return tb.Text != null && tb.Text.StartsWith("Monitor 1", StringComparison.Ordinal);
+                });
+                System.Windows.Controls.Border selectedPill = FindVisualDescendant<System.Windows.Controls.Border>(monContainer, delegate(System.Windows.Controls.Border bd)
+                {
+                    System.Windows.Controls.TextBlock inner = bd.Child as System.Windows.Controls.TextBlock;
+                    return inner != null && string.Equals(inner.Text, "SELECTED", StringComparison.Ordinal);
+                });
+                Assert(labelTb != null && selectedPill != null && selectedPill.Visibility == Visibility.Visible,
+                    "Expected both Monitor label TextBlock and SELECTED pill in monitor row.");
+
+                Rect labelBounds = labelTb.TransformToAncestor(panel).TransformBounds(new Rect(0, 0, labelTb.ActualWidth, labelTb.ActualHeight));
+                Rect pillBounds = selectedPill.TransformToAncestor(panel).TransformBounds(new Rect(0, 0, selectedPill.ActualWidth, selectedPill.ActualHeight));
+                Assert(labelBounds.Right + 2.0 <= pillBounds.Left,
+                    string.Format("Expected Monitor label (right={0:0.0}) NOT to overlap SELECTED pill (left={1:0.0})", labelBounds.Right, pillBounds.Left));
+
+                if (recStatus != null && recFooterBtn != null)
+                {
+                    Rect stBounds = recStatus.TransformToAncestor(panel).TransformBounds(new Rect(0, 0, recStatus.ActualWidth, recStatus.ActualHeight));
+                    Rect btnBounds = recFooterBtn.TransformToAncestor(panel).TransformBounds(new Rect(0, 0, recFooterBtn.ActualWidth, recFooterBtn.ActualHeight));
+                    Assert(stBounds.Right + 2.0 <= btnBounds.Left,
+                        string.Format("Expected Recorder status (right={0:0.0}) NOT to overlap Open Captures Folder button (left={1:0.0})", stBounds.Right, btnBounds.Left));
+                }
+
+                // 2. Check FeaturesPanel header labels + badges + Open button never overlap
+                recPanel.Visibility = Visibility.Collapsed;
+                FrameworkElement featPanel = panel.FindName("FeaturesPanel") as FrameworkElement;
+                featPanel.Visibility = Visibility.Visible;
+                System.Windows.Controls.TextBlock imgStatus = panel.FindName("ImageBoardStatusText") as System.Windows.Controls.TextBlock;
+                System.Windows.Controls.Button openBoardBtn = panel.FindName("OpenImageBoardBtn") as System.Windows.Controls.Button;
+                System.Windows.Controls.TextBlock zoomBadgeText = panel.FindName("TouchpadZoomBadgeText") as System.Windows.Controls.TextBlock;
+                if (imgStatus != null) imgStatus.Text = "Collapsed • 12";
+                if (zoomBadgeText != null) zoomBadgeText.Text = "On • 2.5x";
+                panel.UpdateLayout();
+                PumpDispatcher(60);
+
+                if (imgStatus != null && openBoardBtn != null)
+                {
+                    Rect badgeBounds = imgStatus.TransformToAncestor(panel).TransformBounds(new Rect(0, 0, imgStatus.ActualWidth, imgStatus.ActualHeight));
+                    Rect openBounds = openBoardBtn.TransformToAncestor(panel).TransformBounds(new Rect(0, 0, openBoardBtn.ActualWidth, openBoardBtn.ActualHeight));
+                    Assert(badgeBounds.Right + 4.0 <= openBounds.Left,
+                        string.Format("Expected ImageBoardStatusText (right={0:0.0}) NOT to overlap Open button (left={1:0.0})", badgeBounds.Right, openBounds.Left));
+                }
+            }
+            finally
+            {
+                if (panel != null) { try { panel.Close(); } catch { } }
+                try { Directory.Delete(tempDir, true); } catch { }
+            }
+        }
+
+        private static FrameworkElement FindButtonByContent(DependencyObject root, string text)
+        {
+            if (root == null) return null;
+            return FindVisualDescendant<System.Windows.Controls.Button>(root, delegate(System.Windows.Controls.Button b)
+            {
+                return string.Equals(b.Content as string, text, StringComparison.Ordinal);
+            });
+        }
+
+        private static T FindVisualDescendant<T>(DependencyObject root, Predicate<T> predicate) where T : DependencyObject
+        {
+            if (root == null) return null;
+            int count = VisualTreeHelper.GetChildrenCount(root);
+            for (int i = 0; i < count; i++)
+            {
+                DependencyObject child = VisualTreeHelper.GetChild(root, i);
+                T match = child as T;
+                if (match != null && (predicate == null || predicate(match)))
+                {
+                    return match;
+                }
+                T nested = FindVisualDescendant<T>(child, predicate);
+                if (nested != null) return nested;
+            }
+            return null;
+        }
+
+        public sealed class MonitorRowStub
+        {
+            public string DisplayLabel { get; set; }
+            public bool IsSelected { get; set; }
+        }
+
         [StructLayout(LayoutKind.Sequential)]
         private struct POINT
         {
             public int X;
             public int Y;
         }
+
+        [DllImport("user32.dll", EntryPoint = "GetWindowLongPtr")]
+        private static extern IntPtr GetWindowLongPtrTest(IntPtr hWnd, int nIndex);
 
         [DllImport("user32.dll", EntryPoint = "GetCursorPos")]
         private static extern bool GetCursorPosTest(out POINT lpPoint);

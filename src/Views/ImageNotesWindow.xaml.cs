@@ -2,14 +2,17 @@ using System;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.IO;
+using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Microsoft.Win32;
+using OrbitLauncher.Interop;
 
 namespace OrbitLauncher.Views
 {
@@ -66,10 +69,12 @@ namespace OrbitLauncher.Views
         private bool _isFitMode = true;
         private bool _isPinnedOnTop = true;
         private double _imageZoomScale = 1.0;
-        private double _expandedWidth = 520.0;
-        private double _expandedHeight = 430.0;
+        private double _expandedWidth = 580.0;
+        private double _expandedHeight = 450.0;
         private bool _allowForceClose;
         private DispatcherTimer _toastTimer;
+        private DispatcherTimer _desktopWatchTimer;
+        private NativeMethods.IVirtualDesktopManager _virtualDesktopManager;
 
         public event EventHandler BoardChanged;
 
@@ -77,11 +82,33 @@ namespace OrbitLauncher.Views
         {
             InitializeComponent();
             ThumbsList.ItemsSource = _images;
+            IsVisibleChanged += Window_IsVisibleChanged;
+            UpdatePinButtonVisual();
             UpdateEmptyAndCounts();
         }
 
         public int ImageCount { get { return _images.Count; } }
         public bool IsCollapsed { get { return _isCollapsed; } }
+
+        public void BringToFrontAndEnsurePinned()
+        {
+            if (WindowState == WindowState.Minimized)
+            {
+                WindowState = WindowState.Normal;
+            }
+            if (!IsVisible)
+            {
+                Show();
+            }
+            Topmost = _isPinnedOnTop;
+            UpdatePinButtonVisual();
+            EnsureStaysVisibleAcrossDesktops();
+            if (_isPinnedOnTop)
+            {
+                AssertTopmostNoActivate();
+            }
+            Activate();
+        }
 
         public void SetCollapsedState(bool collapsed)
         {
@@ -90,25 +117,25 @@ namespace OrbitLauncher.Views
 
             if (collapsed)
             {
-                if (ActualWidth >= 280) _expandedWidth = ActualWidth;
-                if (ActualHeight >= 180) _expandedHeight = ActualHeight;
+                if (ActualWidth >= 420) _expandedWidth = ActualWidth;
+                if (ActualHeight >= 220) _expandedHeight = ActualHeight;
 
                 ExpandedContentGrid.Visibility = Visibility.Collapsed;
                 CollapsedBarGrid.Visibility = Visibility.Visible;
                 ResizeMode = ResizeMode.NoResize;
-                MinWidth = 220;
-                MinHeight = 44;
-                Width = 268;
+                MinWidth = 340;
+                MinHeight = 56;
+                Width = 368;
                 Height = 62;
             }
             else
             {
                 CollapsedBarGrid.Visibility = Visibility.Collapsed;
                 ExpandedContentGrid.Visibility = Visibility.Visible;
-                MinWidth = 360;
-                MinHeight = 250;
-                Width = Math.Max(380, _expandedWidth);
-                Height = Math.Max(280, _expandedHeight);
+                MinWidth = 460;
+                MinHeight = 280;
+                Width = Math.Max(480, _expandedWidth);
+                Height = Math.Max(320, _expandedHeight);
                 ResizeMode = ResizeMode.CanResizeWithGrip;
             }
 
@@ -193,6 +220,49 @@ namespace OrbitLauncher.Views
             NotifyBoardChanged();
         }
 
+        public bool CopySelectedToClipboard()
+        {
+            PinnedImageItem target = _selected ?? (_images.Count > 0 ? _images[0] : null);
+            return CopyItemToClipboard(target);
+        }
+
+        public bool CopyItemToClipboard(PinnedImageItem item)
+        {
+            if (item == null || item.Image == null)
+            {
+                ShowToast("No image selected to copy");
+                return false;
+            }
+
+            BitmapSource src = NormalizeFrozenBitmap(item.Image);
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                try
+                {
+                    DataObject data = new DataObject();
+                    data.SetImage(src);
+
+                    MemoryStream pngStream = new MemoryStream();
+                    PngBitmapEncoder encoder = new PngBitmapEncoder();
+                    encoder.Frames.Add(BitmapFrame.Create(src));
+                    encoder.Save(pngStream);
+                    pngStream.Position = 0;
+                    data.SetData("PNG", pngStream, false);
+
+                    Clipboard.SetDataObject(data, true);
+                    ShowToast("Copied image to clipboard!");
+                    return true;
+                }
+                catch
+                {
+                    Thread.Sleep(18);
+                }
+            }
+
+            ShowToast("Could not copy image to clipboard");
+            return false;
+        }
+
         public void ClearImages()
         {
             _images.Clear();
@@ -273,6 +343,8 @@ namespace OrbitLauncher.Views
             EmptyBoardState.Visibility = count == 0 ? Visibility.Visible : Visibility.Collapsed;
             PreviewScroller.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
             ThumbsFooterGrid.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            CopyBoardBtn.IsEnabled = count > 0;
+            CollapsedCopyBtn.IsEnabled = count > 0;
             if (count == 0)
             {
                 CollapsedThumbImg.Source = null;
@@ -333,6 +405,210 @@ namespace OrbitLauncher.Views
             if (h != null) h(this, EventArgs.Empty);
         }
 
+        private void Window_SourceInitialized(object sender, EventArgs e)
+        {
+            IntPtr hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd != IntPtr.Zero)
+            {
+                // Apply WS_EX_TOOLWINDOW without WS_EX_NOACTIVATE so the board stays visible across all
+                // Windows virtual desktops and stays exempt from taskbar minimize, while still accepting Ctrl+V / Ctrl+C.
+                NativeMethods.ApplyExtendedStyle(hwnd, NativeMethods.WS_EX_TOOLWINDOW);
+                NativeMethods.RemoveExtendedStyle(hwnd, NativeMethods.WS_EX_APPWINDOW);
+                NativeMethods.RemoveStyle(hwnd, NativeMethods.WS_MINIMIZEBOX | NativeMethods.WS_MAXIMIZEBOX);
+
+                HwndSource source = HwndSource.FromHwnd(hwnd);
+                if (source != null)
+                {
+                    source.AddHook(BoardWndProc);
+                }
+            }
+        }
+
+        private IntPtr BoardWndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+        {
+            if (msg == NativeMethods.WM_SYSCOMMAND)
+            {
+                int cmd = wParam.ToInt32() & 0xFFF0;
+                if (cmd == NativeMethods.SC_MINIMIZE)
+                {
+                    // Prevent external minimize commands (e.g. shortcuts) from hiding the floating board.
+                    handled = true;
+                    return IntPtr.Zero;
+                }
+            }
+            return IntPtr.Zero;
+        }
+
+        private void Window_StateChanged(object sender, EventArgs e)
+        {
+            if (!_allowForceClose && IsVisible && WindowState == WindowState.Minimized)
+            {
+                WindowState = WindowState.Normal;
+                if (_isPinnedOnTop) AssertTopmostNoActivate();
+            }
+        }
+
+        private void Window_Deactivated(object sender, EventArgs e)
+        {
+            if (!_allowForceClose && IsVisible)
+            {
+                if (WindowState == WindowState.Minimized)
+                {
+                    WindowState = WindowState.Normal;
+                }
+                if (_isPinnedOnTop)
+                {
+                    Topmost = true;
+                    AssertTopmostNoActivate();
+                }
+            }
+        }
+
+        private void Window_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+        {
+            if (IsVisible)
+            {
+                StartDesktopWatchTimer();
+                EnsureStaysVisibleAcrossDesktops();
+            }
+            else
+            {
+                StopDesktopWatchTimer();
+            }
+        }
+
+        private void StartDesktopWatchTimer()
+        {
+            if (_desktopWatchTimer == null)
+            {
+                _desktopWatchTimer = new DispatcherTimer(DispatcherPriority.Background)
+                {
+                    Interval = TimeSpan.FromMilliseconds(350)
+                };
+                _desktopWatchTimer.Tick += delegate
+                {
+                    EnsureStaysVisibleAcrossDesktops();
+                };
+            }
+            if (!_desktopWatchTimer.IsEnabled)
+            {
+                _desktopWatchTimer.Start();
+            }
+        }
+
+        private void StopDesktopWatchTimer()
+        {
+            if (_desktopWatchTimer != null && _desktopWatchTimer.IsEnabled)
+            {
+                _desktopWatchTimer.Stop();
+            }
+        }
+
+        private void EnsureStaysVisibleAcrossDesktops()
+        {
+            if (_allowForceClose || !IsVisible) return;
+
+            if (WindowState == WindowState.Minimized)
+            {
+                WindowState = WindowState.Normal;
+            }
+
+            IntPtr hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd == IntPtr.Zero) return;
+
+            try
+            {
+                if (_virtualDesktopManager == null)
+                {
+                    Type vdmType = Type.GetTypeFromCLSID(new Guid("aa509086-5ca9-4c25-8f95-589d3c07b48a"));
+                    if (vdmType != null)
+                    {
+                        _virtualDesktopManager = Activator.CreateInstance(vdmType) as NativeMethods.IVirtualDesktopManager;
+                    }
+                }
+
+                int cloaked = 0;
+                NativeMethods.DwmGetWindowAttribute(hwnd, NativeMethods.DWMWA_CLOAKED, out cloaked, 4);
+                bool shellCloaked = (cloaked & NativeMethods.DWM_CLOAKED_SHELL) != 0;
+
+                bool onCurrent = true;
+                if (_virtualDesktopManager != null)
+                {
+                    try { onCurrent = _virtualDesktopManager.IsWindowOnCurrentVirtualDesktop(hwnd); }
+                    catch { onCurrent = true; }
+                }
+
+                if (shellCloaked || !onCurrent)
+                {
+                    bool movedViaCom = false;
+                    if (_virtualDesktopManager != null)
+                    {
+                        IntPtr fg = NativeMethods.GetForegroundWindow();
+                        if (fg != IntPtr.Zero && fg != hwnd)
+                        {
+                            try
+                            {
+                                Guid deskId = _virtualDesktopManager.GetWindowDesktopId(fg);
+                                if (deskId != Guid.Empty)
+                                {
+                                    _virtualDesktopManager.MoveWindowToDesktop(hwnd, deskId);
+                                    movedViaCom = true;
+                                }
+                            }
+                            catch
+                            {
+                            }
+                        }
+                    }
+
+                    bool stillOff = false;
+                    if (!movedViaCom)
+                    {
+                        stillOff = true;
+                    }
+                    else
+                    {
+                        NativeMethods.DwmGetWindowAttribute(hwnd, NativeMethods.DWMWA_CLOAKED, out cloaked, 4);
+                        stillOff = (cloaked & NativeMethods.DWM_CLOAKED_SHELL) != 0;
+                        if (!stillOff && _virtualDesktopManager != null)
+                        {
+                            try { stillOff = !_virtualDesktopManager.IsWindowOnCurrentVirtualDesktop(hwnd); }
+                            catch { stillOff = false; }
+                        }
+                    }
+
+                    if (stillOff)
+                    {
+                        // Re-map native HWND onto the active virtual desktop without stealing focus or clearing images.
+                        NativeMethods.ShowWindow(hwnd, NativeMethods.SW_HIDE);
+                        NativeMethods.ShowWindow(hwnd, NativeMethods.SW_SHOWNOACTIVATE);
+                    }
+
+                    if (_isPinnedOnTop)
+                    {
+                        AssertTopmostNoActivate();
+                    }
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        private void AssertTopmostNoActivate()
+        {
+            IntPtr hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd == IntPtr.Zero) return;
+            NativeMethods.SetWindowPos(
+                hwnd,
+                NativeMethods.HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE);
+        }
+
         private void Window_Loaded(object sender, RoutedEventArgs e)
         {
             PlayEntrancePulse();
@@ -340,10 +616,18 @@ namespace OrbitLauncher.Views
 
         private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
         {
-            if (e.Key == Key.V && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
+            if ((Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
             {
-                e.Handled = true;
-                PasteFromClipboard();
+                if (e.Key == Key.V)
+                {
+                    e.Handled = true;
+                    PasteFromClipboard();
+                }
+                else if (e.Key == Key.C)
+                {
+                    e.Handled = true;
+                    CopySelectedToClipboard();
+                }
             }
         }
 
@@ -398,6 +682,20 @@ namespace OrbitLauncher.Views
             PasteFromClipboard();
         }
 
+        private void CopyButton_Click(object sender, RoutedEventArgs e)
+        {
+            CopySelectedToClipboard();
+        }
+
+        private void CopyThumbMenu_Click(object sender, RoutedEventArgs e)
+        {
+            MenuItem mi = sender as MenuItem;
+            ContextMenu cm = mi != null ? mi.Parent as ContextMenu : null;
+            FrameworkElement target = cm != null ? cm.PlacementTarget as FrameworkElement : null;
+            PinnedImageItem item = target != null ? target.DataContext as PinnedImageItem : null;
+            CopyItemToClipboard(item ?? _selected);
+        }
+
         private void BrowseImageBtn_Click(object sender, RoutedEventArgs e)
         {
             OpenFileDialog dlg = new OpenFileDialog
@@ -439,10 +737,29 @@ namespace OrbitLauncher.Views
         {
             _isPinnedOnTop = !_isPinnedOnTop;
             Topmost = _isPinnedOnTop;
+            UpdatePinButtonVisual();
+            if (_isPinnedOnTop)
+            {
+                AssertTopmostNoActivate();
+            }
+            ShowToast(_isPinnedOnTop ? "Pinned on top" : "Unpinned");
+        }
+
+        private void UpdatePinButtonVisual()
+        {
+            PinTopLabel.Text = _isPinnedOnTop ? "📌 Pinned" : "Unpinned";
             PinTopBtn.Foreground = _isPinnedOnTop
                 ? new SolidColorBrush(Color.FromRgb(189, 230, 252))
                 : new SolidColorBrush(Color.FromRgb(155, 166, 182));
-            ShowToast(_isPinnedOnTop ? "Pinned on top" : "Unpinned");
+            PinTopBtn.Background = _isPinnedOnTop
+                ? new SolidColorBrush(Color.FromArgb(31, 137, 207, 240))
+                : new SolidColorBrush(Color.FromArgb(18, 255, 255, 255));
+            PinTopBtn.BorderBrush = _isPinnedOnTop
+                ? new SolidColorBrush(Color.FromArgb(85, 137, 207, 240))
+                : new SolidColorBrush(Color.FromArgb(44, 255, 255, 255));
+            PinTopBtn.ToolTip = _isPinnedOnTop
+                ? "Pinned always on top across desktops — click to unpin"
+                : "Not pinned on top — click to pin on top";
         }
 
         private void CollapseBoardBtn_Click(object sender, RoutedEventArgs e)
@@ -493,12 +810,14 @@ namespace OrbitLauncher.Views
 
         private void CloseBoardBtn_Click(object sender, RoutedEventArgs e)
         {
+            StopDesktopWatchTimer();
             Hide();
             NotifyBoardChanged();
         }
 
         public void ForceCloseWindow()
         {
+            StopDesktopWatchTimer();
             _allowForceClose = true;
             try { Close(); } catch { }
         }
@@ -509,6 +828,7 @@ namespace OrbitLauncher.Views
             if (!_allowForceClose && Application.Current != null && !Application.Current.Dispatcher.HasShutdownStarted)
             {
                 e.Cancel = true;
+                StopDesktopWatchTimer();
                 Hide();
                 NotifyBoardChanged();
             }

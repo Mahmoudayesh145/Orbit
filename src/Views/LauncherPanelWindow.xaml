@@ -152,7 +152,7 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
 
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
                         <Border Width="9" Height="9" CornerRadius="4.5" Margin="0,1,8,0">
                             <Border.Background>
                                 <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
@@ -168,6 +168,7 @@
                                    FontFamily="Segoe UI"
                                    FontSize="13.5"
                                    FontWeight="SemiBold"
+                                   TextTrimming="CharacterEllipsis"
                                    VerticalAlignment="Center" />
                     </StackPanel>
 
@@ -225,11 +226,13 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="AlertText"
+                            <TextBlock Grid.Column="0"
+                                       x:Name="AlertText"
                                        Foreground="#FFD8BE"
                                        FontFamily="Segoe UI"
                                        FontSize="11.5"
                                        TextWrapping="Wrap"
+                                       Margin="0,0,6,0"
                                        VerticalAlignment="Center" />
                             <Button Grid.Column="1"
                                     Content="✕"
@@ -730,34 +733,58 @@
                         <Border Background="#10FFFFFF" CornerRadius="12" Padding="12,10" Margin="0,0,0,8">
                             <StackPanel>
                                 <Grid Margin="0,2,0,10">
-                                    <TextBlock Text="Start automatically with Windows"
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0"
+                                               Text="Start automatically with Windows"
                                                Foreground="{StaticResource TextPrimaryBrush}"
                                                FontFamily="Segoe UI"
                                                FontSize="12.5"
+                                               TextTrimming="CharacterEllipsis"
+                                               Margin="0,0,10,0"
                                                VerticalAlignment="Center" />
-                                    <CheckBox x:Name="AutostartCheck"
+                                    <CheckBox Grid.Column="1"
+                                              x:Name="AutostartCheck"
                                               HorizontalAlignment="Right"
                                               Style="{StaticResource CompactSwitchStyle}"
                                               Click="AutostartCheck_Click" />
                                 </Grid>
                                 <Grid Margin="0,0,0,10">
-                                    <TextBlock Text="Always show names under icons"
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0"
+                                               Text="Always show names under icons"
                                                Foreground="{StaticResource TextPrimaryBrush}"
                                                FontFamily="Segoe UI"
                                                FontSize="12.5"
+                                               TextTrimming="CharacterEllipsis"
+                                               Margin="0,0,10,0"
                                                VerticalAlignment="Center" />
-                                    <CheckBox x:Name="ShowLabelsCheck"
+                                    <CheckBox Grid.Column="1"
+                                              x:Name="ShowLabelsCheck"
                                               HorizontalAlignment="Right"
                                               Style="{StaticResource CompactSwitchStyle}"
                                               Click="ShowLabelsCheck_Click" />
                                 </Grid>
                                 <Grid>
-                                    <TextBlock Text="Collapse panel after launching app"
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0"
+                                               Text="Collapse panel after launching app"
                                                Foreground="{StaticResource TextPrimaryBrush}"
                                                FontFamily="Segoe UI"
                                                FontSize="12.5"
+                                               TextTrimming="CharacterEllipsis"
+                                               Margin="0,0,10,0"
                                                VerticalAlignment="Center" />
-                                    <CheckBox x:Name="CollapseLaunchCheck"
+                                    <CheckBox Grid.Column="1"
+                                              x:Name="CollapseLaunchCheck"
                                               HorizontalAlignment="Right"
                                               Style="{StaticResource CompactSwitchStyle}"
                                               Click="CollapseLaunchCheck_Click" />
@@ -982,6 +1009,7 @@
                                                                    FontSize="12"
                                                                    FontWeight="SemiBold"
                                                                    TextTrimming="CharacterEllipsis"
+                                                                   Margin="0,0,6,0"
                                                                    VerticalAlignment="Center" />
                                                         <Border Grid.Column="1"
                                                                 Visibility="{Binding IsOnOtherDesktop, Converter={StaticResource BoolToVis}}"
@@ -1107,21 +1135,28 @@
                                     </Canvas>
                                 </Border>
 
-                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                    <StackPanel Orientation="Horizontal">
-                                        <TextBlock Text="Bluetooth"
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,6,0">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0"
+                                                   Text="Bluetooth"
                                                    Foreground="{StaticResource TextPrimaryBrush}"
                                                    FontFamily="Segoe UI"
                                                    FontSize="12.5"
                                                    FontWeight="SemiBold"
                                                    VerticalAlignment="Center" />
-                                        <Border x:Name="BluetoothStateBadge"
+                                        <Border Grid.Column="1"
+                                                x:Name="BluetoothStateBadge"
                                                 Background="#1F89CFF0"
                                                 BorderBrush="#5589CFF0"
                                                 BorderThickness="1"
                                                 CornerRadius="6"
                                                 Padding="6,1"
                                                 Margin="7,0,0,0"
+                                                HorizontalAlignment="Left"
                                                 VerticalAlignment="Center">
                                             <TextBlock x:Name="BluetoothStateText"
                                                        AutomationProperties.AutomationId="BluetoothStateText"
@@ -1129,14 +1164,16 @@
                                                        Foreground="#BDE6FC"
                                                        FontFamily="Segoe UI"
                                                        FontSize="9.5"
-                                                       FontWeight="SemiBold" />
+                                                       FontWeight="SemiBold"
+                                                       TextTrimming="CharacterEllipsis" />
                                         </Border>
-                                    </StackPanel>
+                                    </Grid>
                                     <TextBlock x:Name="BluetoothSubText"
                                                Text="AirPods, earbuds &amp; devices"
                                                Foreground="{StaticResource TextSecondaryBrush}"
                                                FontFamily="Segoe UI"
                                                FontSize="10.5"
+                                               TextTrimming="CharacterEllipsis"
                                                Margin="0,1,0,0" />
                                 </StackPanel>
 
@@ -1232,22 +1269,28 @@
                                                        RenderOptions.BitmapScalingMode="HighQuality" />
 
                                                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="2,0,8,0">
-                                                    <StackPanel Orientation="Horizontal">
-                                                        <TextBlock Text="{Binding Name}"
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock Grid.Column="0"
+                                                                   Text="{Binding Name}"
                                                                    Foreground="{StaticResource TextPrimaryBrush}"
                                                                    FontFamily="Segoe UI"
                                                                    FontSize="12"
                                                                    FontWeight="SemiBold"
                                                                    TextTrimming="CharacterEllipsis"
-                                                                   MaxWidth="148"
+                                                                   Margin="0,0,4,0"
                                                                    VerticalAlignment="Center" />
-                                                        <Ellipse Width="6"
+                                                        <Ellipse Grid.Column="1"
+                                                                 Width="6"
                                                                  Height="6"
                                                                  Fill="#6CE0AD"
-                                                                 Margin="6,1,0,0"
+                                                                 Margin="2,1,0,0"
                                                                  VerticalAlignment="Center"
                                                                  Visibility="{Binding IsConnected, Converter={StaticResource BoolToVis}}" />
-                                                    </StackPanel>
+                                                    </Grid>
                                                     <TextBlock Text="{Binding StatusText}"
                                                                Foreground="{StaticResource TextSecondaryBrush}"
                                                                FontFamily="Segoe UI"
@@ -1376,8 +1419,8 @@
                                           IsChecked="True"
                                           Click="RecorderModeWindowBtn_Click"
                                           Style="{StaticResource CategoryPillStyle}"
-                                          Margin="0,0,5,0"
-                                          Padding="9,4" />
+                                          Margin="0,0,4,0"
+                                          Padding="8,4" />
 
                             <ToggleButton Grid.Column="1"
                                           x:Name="RecorderModeScreenBtn"
@@ -1386,8 +1429,8 @@
                                           IsChecked="False"
                                           Click="RecorderModeScreenBtn_Click"
                                           Style="{StaticResource CategoryPillStyle}"
-                                          Margin="0,0,6,0"
-                                          Padding="9,4" />
+                                          Margin="0,0,4,0"
+                                          Padding="8,4" />
 
                             <Button Grid.Column="3"
                                     x:Name="RecorderQualityBtn"
@@ -1540,12 +1583,13 @@
                                                   Click="RecorderSystemAudioCheck_Click"
                                                   Style="{StaticResource CategoryPillStyle}"
                                                   FontSize="10.5"
-                                                  Margin="0"
+                                                  Margin="0,0,6,0"
                                                   Padding="8,3" />
                                     <Button Grid.Column="1"
                                             x:Name="RecorderWinMicStatusBtn"
                                             HorizontalAlignment="Right"
                                             Click="RecorderWinMicStatusBtn_Click"
+                                            ToolTip="Click to mute / unmute Windows microphone"
                                             Cursor="Hand"
                                             FontFamily="Segoe UI"
                                             FontSize="10.5">
@@ -1556,7 +1600,10 @@
                                                 </Border>
                                             </ControlTemplate>
                                         </Button.Template>
-                                        <TextBlock x:Name="RecorderWinMicStatusText" Text="Win Mic: Active" Foreground="#9BA6B6" />
+                                        <TextBlock x:Name="RecorderWinMicStatusText"
+                                                   Text="Win Mic: Active"
+                                                   Foreground="#9BA6B6"
+                                                   TextTrimming="CharacterEllipsis" />
                                     </Button>
                                 </Grid>
                             </StackPanel>
@@ -1646,17 +1693,21 @@
                                                 Padding="10,7"
                                                 Margin="0,0,4,5"
                                                 Cursor="Hand"
+                                                ToolTip="{Binding DisplayLabel}"
                                                 MouseLeftButtonUp="RecorderMonitorRow_MouseLeftButtonUp">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="*" />
                                                     <ColumnDefinition Width="Auto" />
                                                 </Grid.ColumnDefinitions>
-                                                <TextBlock Text="{Binding DisplayLabel}"
+                                                <TextBlock Grid.Column="0"
+                                                           Text="{Binding DisplayLabel}"
                                                            Foreground="{StaticResource TextPrimaryBrush}"
                                                            FontFamily="Segoe UI"
                                                            FontSize="11.5"
                                                            FontWeight="SemiBold"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           Margin="0,0,8,0"
                                                            VerticalAlignment="Center" />
                                                 <Border Grid.Column="1"
                                                         Visibility="{Binding IsSelected, Converter={StaticResource BoolToVis}}"
@@ -1664,7 +1715,8 @@
                                                         BorderBrush="#6689CFF0"
                                                         BorderThickness="1"
                                                         CornerRadius="6"
-                                                        Padding="6,2">
+                                                        Padding="6,2"
+                                                        VerticalAlignment="Center">
                                                     <TextBlock Text="SELECTED"
                                                                Foreground="#BDE6FC"
                                                                FontFamily="Segoe UI"
@@ -1714,7 +1766,9 @@
                                         </ControlTemplate.Triggers>
                                     </ControlTemplate>
                                 </Button.Template>
-                                <TextBlock x:Name="StartStopRecordText" Text="● Record Video" />
+                                <TextBlock x:Name="StartStopRecordText"
+                                           Text="● Record Video"
+                                           TextTrimming="CharacterEllipsis" />
                             </Button>
 
                             <Button Grid.Column="1"
@@ -1775,14 +1829,21 @@
                         </Grid>
 
                         <Grid Margin="0,5,0,0">
-                            <TextBlock x:Name="RecorderSavedStatusText"
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0"
+                                       x:Name="RecorderSavedStatusText"
                                        Text=""
                                        Foreground="#89CFF0"
                                        FontFamily="Segoe UI"
                                        FontSize="10.5"
                                        TextTrimming="CharacterEllipsis"
+                                       Margin="0,0,8,0"
                                        VerticalAlignment="Center" />
-                            <Button Content="Open Captures Folder"
+                            <Button Grid.Column="1"
+                                    Content="Open Captures Folder"
                                     HorizontalAlignment="Right"
                                     Click="OpenCapturesFolder_Click"
                                     Cursor="Hand"
@@ -1844,20 +1905,27 @@
                                                    VerticalAlignment="Center" />
                                     </Border>
 
-                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,6,0">
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="Image Reference Board"
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,8,0">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0"
+                                                       Text="Image Reference Board"
                                                        Foreground="{StaticResource TextPrimaryBrush}"
                                                        FontFamily="Segoe UI"
                                                        FontSize="12"
                                                        FontWeight="SemiBold"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       Margin="0,0,6,0"
                                                        VerticalAlignment="Center" />
-                                            <Border Background="#1E89CFF0"
+                                            <Border Grid.Column="1"
+                                                    Background="#1E89CFF0"
                                                     BorderBrush="#5089CFF0"
                                                     BorderThickness="1"
                                                     CornerRadius="6"
                                                     Padding="6,1"
-                                                    Margin="6,0,0,0"
                                                     VerticalAlignment="Center">
                                                 <TextBlock x:Name="ImageBoardStatusText"
                                                            AutomationProperties.AutomationId="ImageBoardStatusText"
@@ -1867,11 +1935,12 @@
                                                            FontSize="9.5"
                                                            FontWeight="SemiBold" />
                                             </Border>
-                                        </StackPanel>
-                                        <TextBlock Text="Paste images (Ctrl+V), collapse &amp; expand anytime"
+                                        </Grid>
+                                        <TextBlock Text="Paste or copy images (Ctrl+V / Ctrl+C), collapse &amp; expand"
                                                    Foreground="{StaticResource TextSecondaryBrush}"
                                                    FontFamily="Segoe UI"
                                                    FontSize="10.5"
+                                                   TextWrapping="Wrap"
                                                    Margin="0,2,0,0" />
                                     </StackPanel>
 
@@ -1987,20 +2056,27 @@
                                     </Border>
 
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,8,0">
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="Touchpad Screen Zoom"
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0"
+                                                       Text="Touchpad Screen Zoom"
                                                        Foreground="{StaticResource TextPrimaryBrush}"
                                                        FontFamily="Segoe UI"
                                                        FontSize="12"
                                                        FontWeight="SemiBold"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       Margin="0,0,6,0"
                                                        VerticalAlignment="Center" />
-                                            <Border x:Name="TouchpadZoomBadge"
+                                            <Border Grid.Column="1"
+                                                    x:Name="TouchpadZoomBadge"
                                                     Background="#18FFFFFF"
                                                     BorderBrush="#36FFFFFF"
                                                     BorderThickness="1"
                                                     CornerRadius="6"
                                                     Padding="6,1"
-                                                    Margin="6,0,0,0"
                                                     VerticalAlignment="Center">
                                                 <TextBlock x:Name="TouchpadZoomBadgeText"
                                                            AutomationProperties.AutomationId="TouchpadZoomBadgeText"
@@ -2010,7 +2086,7 @@
                                                            FontSize="9.5"
                                                            FontWeight="SemiBold" />
                                             </Border>
-                                        </StackPanel>
+                                        </Grid>
                                         <TextBlock Text="Expand/pinch 2 fingers on touchpad to zoom screen; off resets to 1.0x"
                                                    Foreground="{StaticResource TextSecondaryBrush}"
                                                    FontFamily="Segoe UI"

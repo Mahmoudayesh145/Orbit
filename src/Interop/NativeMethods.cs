@@ -10,7 +10,10 @@ namespace OrbitLauncher.Interop
     /// </summary>
     internal static class NativeMethods
     {
+        public const int GWL_STYLE = -16;
         public const int GWL_EXSTYLE = -20;
+        public const int WS_MINIMIZEBOX = 0x00020000;
+        public const int WS_MAXIMIZEBOX = 0x00010000;
         public const int WS_EX_TOOLWINDOW = 0x00000080;
         public const int WS_EX_APPWINDOW = 0x00040000;
         public const int WS_EX_NOACTIVATE = 0x08000000;
@@ -18,8 +21,10 @@ namespace OrbitLauncher.Interop
         public const int WM_CLOSE = 0x0010;
         public const int WM_MOUSEACTIVATE = 0x0021;
         public const int WM_GETICON = 0x007F;
+        public const int WM_SYSCOMMAND = 0x0112;
         public const int WM_DPICHANGED = 0x02E0;
         public const int MA_NOACTIVATE = 3;
+        public const int SC_MINIMIZE = 0xF020;
 
         public const int ICON_SMALL = 0;
         public const int ICON_BIG = 1;
@@ -27,6 +32,7 @@ namespace OrbitLauncher.Interop
         public const int GCLP_HICON = -14;
         public const int GCLP_HICONSM = -34;
         public const uint GW_OWNER = 4;
+        public const int SW_HIDE = 0;
         public const int SW_RESTORE = 9;
         public const int SW_SHOWNOACTIVATE = 4;
         public const uint PW_RENDERFULLCONTENT = 0x00000002;
@@ -126,6 +132,20 @@ namespace OrbitLauncher.Interop
             if (hwnd == IntPtr.Zero) return;
             long current = GetWindowLongPtr(hwnd, GWL_EXSTYLE).ToInt64();
             SetWindowLongPtr(hwnd, GWL_EXSTYLE, new IntPtr(current | (uint)styleFlags));
+        }
+
+        public static void RemoveExtendedStyle(IntPtr hwnd, int styleFlags)
+        {
+            if (hwnd == IntPtr.Zero) return;
+            long current = GetWindowLongPtr(hwnd, GWL_EXSTYLE).ToInt64();
+            SetWindowLongPtr(hwnd, GWL_EXSTYLE, new IntPtr(current & ~((long)(uint)styleFlags)));
+        }
+
+        public static void RemoveStyle(IntPtr hwnd, int styleFlags)
+        {
+            if (hwnd == IntPtr.Zero) return;
+            long current = GetWindowLongPtr(hwnd, GWL_STYLE).ToInt64();
+            SetWindowLongPtr(hwnd, GWL_STYLE, new IntPtr(current & ~((long)(uint)styleFlags)));
         }
 
         [DllImport("user32.dll")]

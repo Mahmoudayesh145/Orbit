@@ -27,8 +27,13 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Border Background="#2089CFF0"
+                <Grid Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" MaxWidth="240" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Border Grid.Column="0"
+                            Background="#2089CFF0"
                             BorderBrush="#5589CFF0"
                             BorderThickness="1"
                             CornerRadius="8"
@@ -39,16 +44,18 @@
                                    Foreground="#B5E2FA"
                                    FontFamily="Segoe UI"
                                    FontSize="10.5"
-                                   FontWeight="SemiBold" />
+                                   FontWeight="SemiBold"
+                                   TextTrimming="CharacterEllipsis" />
                     </Border>
-                    <TextBlock x:Name="StageTitleText"
+                    <TextBlock Grid.Column="1"
+                               x:Name="StageTitleText"
                                Text="Locked onto application — switching apps won't switch this share"
                                Foreground="#DCE3EE"
                                FontFamily="Segoe UI"
                                FontSize="12"
                                TextTrimming="CharacterEllipsis"
                                VerticalAlignment="Center" />
-                </StackPanel>
+                </Grid>
 
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock x:Name="StageNoticeText"
